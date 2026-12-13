@@ -1,11 +1,13 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#6d5dfc">
   <meta name="description" content="Private serverless peer-to-peer file transfer and live code pad"><link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="manifest" href='data:application/manifest+json,{"name":"ShareInSync","short_name":"ShareInSync","start_url":"./","display":"standalone","background_color":"%230b1020","theme_color":"%236d5dfc","icons":[{"src":"data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect rx=%2216%22 width=%2264%22 height=%2264%22 fill=%22%236d5dfc%22/%3E%3Cpath d=%22M18 24h21l-6-6 4-4 13 13-13 13-4-4 6-6H18zm28 16H25l6 6-4 4-13-13 13-13 4 4-6 6h21z%22 fill=%22white%22/%3E%3C/svg%3E","sizes":"any","type":"image/svg+xml"}]}' crossorigin="use-credentials">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="ShareInSync"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>ShareInSync — direct file sharing</title>
   <style>:root{color-scheme:light;--bg:#f6f7fb;--surface:#fff;--surface-2:#f0f2f8;--text:#171a2b;--muted:#697086;--line:#dfe3ee;--primary:#6957f5;--primary-2:#8c7cff;--cyan:#16b8c8;--danger:#c93f52;--shadow:0 24px 70px rgba(31,35,55,.11);--radius:22px;--focus:#0c84ff;font:16px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 :root[data-theme=dark]{color-scheme:dark;--bg:#090d19;--surface:#111728;--surface-2:#182036;--text:#f5f6fb;--muted:#a6adc1;--line:#29334d;--primary:#8b7cff;--primary-2:#a99cff;--cyan:#35d2df;--danger:#ff6d7f;--shadow:0 24px 70px rgba(0,0,0,.35)}
@@ -209,6 +211,12 @@
 .toast-body{color:var(--muted);font-size:.88rem;overflow-wrap:anywhere}.toast-actions{display:flex;gap:6px}
 @keyframes toast-in{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
 @media(prefers-reduced-motion:reduce){.toast{animation:none}}
+.nocam-hint{margin:10px 0 0;padding:10px 12px;border-radius:12px;border:1px solid color-mix(in srgb,var(--cyan) 40%,var(--line));background:color-mix(in srgb,var(--cyan) 8%,var(--surface))}
+#install-dialog p{color:var(--muted)}
+/* Phone fixes: status dot stays beside the name, banner text stays beside its spinner */
+.who{flex-wrap:nowrap;min-width:0}.who .status-dot{flex:none}.who>div{min-width:0}
+.conn-banner>span:not(.spin):not(.conn-actions){flex:1 1 0;min-width:0}
+.status-bar>div.who{flex-direction:row;align-items:center;gap:10px}
 </style>
 </head>
 <body>
@@ -218,7 +226,7 @@
       <button class="brand" id="home-button" type="button" aria-label="Return home"><span class="brand-mark">⇄</span><span>ShareInSync</span></button>
       <div class="header-actions">
         <label class="compact-label"><span class="sr-only">Language</span><select id="ui-language" aria-label="Language"><option value="en">EN</option><option value="hi">हिं</option><option value="es">ES</option></select></label>
-        <button id="install-button" class="button ghost" type="button" hidden>Install</button>
+        <button id="install-button" class="button ghost" type="button" hidden>Install app</button>
         <button id="theme-button" class="icon-button" type="button" aria-label="Switch theme" aria-pressed="false">☾</button>
       </div>
     </header>
@@ -249,13 +257,14 @@
             <div class="qr-wrap"><canvas id="qr-canvas" aria-label="Animated pairing QR code"></canvas><div id="qr-placeholder" class="spinner">Creating secure offer…</div></div>
             <p id="frame-progress" class="muted">Preparing one QR code</p>
             <p id="offline-tip" class="muted offline-tip" hidden>Offline pairing: put both phones on the same Wi-Fi or one phone's hotspot, and turn off mobile data on both.</p>
-            <div class="button-row"><button id="next-scan" class="button primary" type="button" hidden>Scan their answer</button><button id="download-qr" class="button ghost" type="button">Download QR</button><button id="copy-code" class="button ghost" type="button">Copy text code</button><button id="pause-qr" class="button ghost" type="button" hidden>Pause QR</button></div>
+            <div class="button-row"><button id="next-scan" class="button primary" type="button" hidden>Scan their answer</button><button id="download-qr" class="button ghost" type="button">Download QR</button><button id="copy-code" class="button ghost" type="button">Copy code</button><button id="share-code" class="button ghost" type="button" hidden>Share code</button><button id="pause-qr" class="button ghost" type="button" hidden>Pause QR</button></div>
           </article>
           <article class="panel scan-panel">
             <p class="panel-kicker" id="scan-kicker">PEER CODE</p><h2 id="scan-heading">Scan or paste the response</h2>
             <video id="camera" playsinline muted hidden></video>
             <p id="scan-progress" class="muted">No frames scanned</p>
             <input id="qr-image-input" type="file" accept="image/*" hidden><div class="button-row"><button id="start-camera" class="button primary" type="button">Start camera</button><button id="scan-image" class="button ghost" type="button">QR image</button><button id="paste-code" class="button ghost" type="button">Paste code</button></div>
+            <p id="nocam-hint" class="muted nocam-hint" hidden>No camera? On the other device tap <strong>Copy code</strong> or <strong>Share code</strong>, send it to this device in any chat, then tap <strong>Paste code</strong> here.</p>
           </article>
         </div>
         <article id="connecting-card" class="panel connecting" hidden><div class="ring" aria-hidden="true"></div><h2 id="connecting-text">Connecting</h2><p id="connecting-sub" class="muted"></p></article>
@@ -315,7 +324,8 @@
     <div id="live-status" class="sr-only" aria-live="polite" aria-atomic="true"></div>
   </div>
 
-  <dialog id="paste-dialog"><form method="dialog"><h2>Paste pairing code</h2><p>The code stays in this tab and is cleared after use.</p><textarea id="pasted-code" rows="7" autocomplete="off" spellcheck="false"></textarea><div id="paste-error" class="error" role="alert"></div><div class="button-row"><button value="cancel" class="button secondary">Cancel</button><button id="use-pasted-code" value="default" class="button primary">Use code</button></div></form></dialog>
+  <dialog id="install-dialog"><form method="dialog"><h2>Install ShareInSync</h2><p>On iPhone or iPad: tap the Share button in Safari, then choose <strong>Add to Home Screen</strong>. It opens full screen and loads offline.</p><div class="button-row"><button value="close" class="button primary">Got it</button></div></form></dialog>
+  <dialog id="paste-dialog"><form method="dialog"><h2>Paste pairing code</h2><p>The code stays in this tab and is cleared after use.</p><textarea id="pasted-code" rows="7" autocomplete="off" spellcheck="false"></textarea><div id="paste-error" class="error" role="alert"></div><div class="button-row"><button id="paste-from-clipboard" class="button secondary small" type="button">Paste from clipboard</button></div><div class="button-row"><button value="cancel" class="button secondary">Cancel</button><button id="use-pasted-code" value="default" class="button primary">Use code</button></div></form></dialog>
   <dialog id="confirm-dialog"><form method="dialog"><h2>Clear the shared pad?</h2><p>This clears it for both peers and cannot be undone.</p><div class="button-row"><button value="cancel" class="button secondary">Keep it</button><button value="confirm" class="button danger">Clear for both</button></div></form></dialog>
   <script type="module">/* pako (MIT/Zlib), qrcode-generator (MIT), jsQR (Apache-2.0), fflate (MIT) */
 {
@@ -13648,6 +13658,8 @@ class PairingUI {
     this.peer = peer; this.callbacks = callbacks; this.role = null; this.frames = []; this.frameIndex = 0; this.frameTimer = null; this.scanTimer = null; this.cloudTimer = null; this.cloudBusy = false; this.cloudSessionId = ''; this.stream = null; this.currentCode = ''; this.assembler = null; this.scanCanvas = document.createElement('canvas'); this.lastScan = 0;
     this.screen = document.querySelector('#pairing-screen'); this.canvas = document.querySelector('#qr-canvas'); this.video = document.querySelector('#camera');
     document.querySelector('#copy-code').addEventListener('click', () => this.copyCode());
+    const share = document.querySelector('#share-code'); share.hidden = typeof navigator.share !== 'function'; share.addEventListener('click', () => this.shareCode());
+    document.querySelector('#paste-from-clipboard').addEventListener('click', async () => { try { document.querySelector('#pasted-code').value = (await navigator.clipboard.readText()).trim(); await this.usePasted(); } catch { document.querySelector('#paste-error').textContent = 'Clipboard could not be read. Paste into the box with a long press or Ctrl+V.'; } });
     document.querySelector('#next-scan').addEventListener('click', () => this.stage('cam'));
     document.querySelector('#download-qr').addEventListener('click', () => this.downloadQr());
     document.querySelector('#start-camera').addEventListener('click', () => this.startCamera());
@@ -13730,6 +13742,11 @@ class PairingUI {
     try { await navigator.clipboard.writeText(this.currentCode); this.announce('Pairing text code copied'); }
     catch { this.error('Clipboard access was blocked. Use the paste-code dialog on the other device.'); }
   }
+  async shareCode() {
+    if (!this.currentCode) return this.error('The pairing code is not ready yet.');
+    try { await navigator.share({ title: 'ShareInSync pairing code', text: this.currentCode }); this.announce('Pairing code shared'); } catch (error) { if (error.name !== 'AbortError') this.error('Sharing is unavailable. Use Copy code instead.'); }
+  }
+  noCamera(on) { document.querySelector('#nocam-hint').hidden = !on; const paste = document.querySelector('#paste-code'); paste.classList.toggle('primary', on); paste.classList.toggle('ghost', !on); if (on) document.querySelector('#start-camera').hidden = !navigator.mediaDevices?.getUserMedia; }
   async downloadQr() {
     if (!this.currentCode || this.canvas.hidden) return this.error('The QR code is not ready yet.');
     try {
@@ -13784,8 +13801,8 @@ class PairingUI {
           for (const value of values) if (value) await this.consumeFrame(value);
         } catch {}
         this.scanTimer = requestAnimationFrame(scan);
-      }; scan(); this.announce('Camera started');
-    } catch (error) { startButton.hidden = false; this.error(error.name === 'NotAllowedError' ? 'Camera permission was denied. Use Paste code instead.' : `Camera could not start: ${error.message}`); }
+      }; scan(); this.noCamera(false); this.announce('Camera started');
+    } catch (error) { startButton.hidden = false; this.noCamera(true); this.error(error.name === 'NotAllowedError' ? 'Camera permission was denied. Use Paste code instead.' : `Camera could not start: ${error.message}`); }
   }
   async scanImage(file) {
     if (!file) return;
@@ -13811,7 +13828,7 @@ class PairingUI {
     const step = { qr: 0, cam: 0, link: 1, diag: 1, code: 2 }[name];
     document.querySelectorAll('.steps li').forEach((item, index) => item.classList.toggle('active', index <= step));
     document.querySelector('#pairing-title').textContent = { qr: 'Show this code', cam: 'Scan their code', link: 'Connecting', diag: 'Cannot connect', code: 'Check the code' }[name];
-    if (name === 'qr') this.stopCamera(); if (name === 'cam' && camera) this.startCamera();
+    if (name === 'qr') this.stopCamera(); if (name === 'cam' && !navigator.mediaDevices?.getUserMedia) this.noCamera(true); if (name === 'cam' && camera) this.startCamera();
   }
   showVerification(code) { const confirm = document.querySelector('#confirm-verification'); confirm.disabled = false; confirm.textContent = 'Yes, same'; document.querySelector('#verification-code').textContent = code; this.stopCamera(); this.stage('code'); this.announce(`Verification code ${code}`); }
   /* Find the public address of this device via STUN, or report that the lookup is blocked. */
@@ -14171,6 +14188,8 @@ class App {
     document.querySelector('#install-button').addEventListener('click', () => this.install());
     document.querySelector('#ui-language').addEventListener('change', (event) => SIS.setLanguage(event.target.value));
     window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); this.installPrompt = event; document.querySelector('#install-button').hidden = false; });
+    window.addEventListener('appinstalled', () => { this.installPrompt = null; document.querySelector('#install-button').hidden = true; });
+    if (this.isIos() && !this.isStandalone()) document.querySelector('#install-button').hidden = false;
     window.addEventListener('pagehide', () => this.destroy()); window.addEventListener('offline', () => this.compatibility()); window.addEventListener('online', () => this.compatibility());
     this.applyTheme(localStorage.getItem('shareinsync-theme') || 'dark');
     SIS.setLanguage('en'); this.updateReconnect(); this.compatibility(); this.registerServiceWorker(); const linkedRoom = /^#CODE=([A-Z0-9]{6})$/u.exec(location.hash.toUpperCase()); if (linkedRoom) setTimeout(() => this.openCodeRoom(linkedRoom[1]), 0);
@@ -14195,7 +14214,9 @@ class App {
     const notes = []; if (!isSecureContext) notes.push('Use HTTPS or localhost for camera, clipboard, and offline support.'); if (!('RTCPeerConnection' in globalThis)) notes.push('This browser does not support WebRTC.'); if (!('showDirectoryPicker' in globalThis)) notes.push('Direct-to-disk saving is unavailable; incoming files are limited to 256 MiB.'); if (!navigator.mediaDevices?.getUserMedia) notes.push('Camera access is unavailable; use copy/paste pairing.'); if (!navigator.onLine) notes.push('Offline shell active. A directly reachable peer is still required.');
     const notice = document.querySelector('#compatibility'); notice.hidden = notes.length === 0; notice.textContent = notes.join(' ');
   }
-  async install() { if (!this.installPrompt) return; await this.installPrompt.prompt(); this.installPrompt = null; document.querySelector('#install-button').hidden = true; }
+  isStandalone() { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
+  isIos() { return /iPhone|iPad|iPod/u.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  async install() { if (!this.installPrompt) { document.querySelector('#install-dialog').showModal(); return; } await this.installPrompt.prompt(); this.installPrompt = null; document.querySelector('#install-button').hidden = true; }
   registerServiceWorker() { if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => this.announce('Offline installation could not be enabled.')); }
   announce(message) { document.querySelector('#live-status').textContent = message; }
 }
