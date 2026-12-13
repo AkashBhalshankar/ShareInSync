@@ -190,6 +190,17 @@
 @keyframes conn-spin{to{transform:rotate(360deg)}}
 .fc.lost{border-color:color-mix(in srgb,#e39c35 60%,var(--line))}.fc.lost .progress-track span{background:#e39c35}
 @media(prefers-reduced-motion:reduce){.conn-banner .spin{animation:none}}
+/* Cannot connect screen */
+.diagnose{display:grid;gap:14px;padding:28px 24px;max-width:560px;margin:0 auto}.diagnose h2{margin:0;text-align:center}
+.diag-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.diag-list li{display:flex;align-items:center;gap:12px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2)}
+.diag-list .m{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:.72rem;font-weight:800;flex:none;border:2px solid var(--line)}
+.diag-list li.run .m{border-color:var(--primary);border-top-color:transparent;animation:conn-spin .8s linear infinite}
+.diag-list li.ok .m{background:#30be77;border-color:#30be77;color:#fff}.diag-list li.bad .m{background:var(--danger);border-color:var(--danger);color:#fff}
+.diag-list .r{margin-left:auto;color:var(--muted);font-size:.82rem}
+.rec{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px;border-radius:14px;border:1.5px solid var(--primary);background:color-mix(in srgb,var(--primary) 8%,var(--surface))}.rec .button{margin-left:auto}
+.diagnose .button-row{justify-content:center}
+@media(prefers-reduced-motion:reduce){.diag-list li.run .m{animation:none}}
 </style>
 </head>
 <body>
@@ -239,6 +250,7 @@
           </article>
         </div>
         <article id="connecting-card" class="panel connecting" hidden><div class="ring" aria-hidden="true"></div><h2 id="connecting-text">Connecting</h2><p id="connecting-sub" class="muted"></p></article>
+        <article id="diagnose-card" class="panel diagnose" hidden><h2>Checking what is blocking the connection</h2><ul id="diagnose-list" class="diag-list"></ul><div id="diagnose-advice"></div><div class="button-row"><button id="diagnose-cancel" class="button ghost" type="button">Cancel</button></div></article>
         <article id="verification-card" class="panel verification" hidden><h2>Same code on both screens?</h2><output id="verification-code">--- ---</output><div class="button-row"><button id="confirm-verification" class="button primary" type="button">Yes, same</button><button id="reject-verification" class="button danger" type="button">No</button></div></article>
         <details class="technical"><summary>Connection details</summary><pre id="connection-details">Not connected</pre></details>
       </section>
@@ -13207,7 +13219,23 @@ class PeerSession extends EventTarget {
   }
 }
 
-Object.assign(SIS, { PeerSession, emit });
+/* Pure decision logic for the "cannot connect" screen. publicIp values come from STUN candidates; null means unknown. */
+function diagnoseConnection({ online, stunOk, localIp = null, remoteIp = null, peerName = 'the other device' }) {
+  const same = localIp && remoteIp ? localIp === remoteIp : null;
+  const rows = [
+    { label: 'Your internet', state: online ? 'ok' : 'bad', note: online ? 'Reachable' : 'Offline' },
+    { label: 'Public route (STUN)', state: !online ? 'skip' : stunOk ? 'ok' : 'bad', note: !online ? 'Skipped' : stunOk ? 'Reachable' : 'Blocked on this network' },
+    { label: `Same network as ${peerName}`, state: same === null ? 'unknown' : same ? 'ok' : 'bad', note: same === null ? 'Could not tell' : same ? 'Same network' : 'Different networks' },
+  ];
+  let advice;
+  if (!online) advice = { title: 'Connect to the internet, then try again', text: 'This device looks offline.' };
+  else if (!stunOk) advice = { title: 'Try another network or a phone hotspot', text: 'This network blocks the lookup that finds a route between devices.' };
+  else if (same === false) advice = { title: 'Turn off VPN or Private Relay, then try again', text: 'Your networks may block a direct link. Joining the same Wi-Fi or a hotspot also works.' };
+  else advice = { title: 'Try again', text: 'No clear cause found. If it keeps failing, turn off any VPN or join the same Wi-Fi.' };
+  return { rows, advice };
+}
+
+Object.assign(SIS, { diagnoseConnection, PeerSession, emit });
 
 }
 
@@ -13704,24 +13732,45 @@ class PairingUI {
   stopCamera() { if (this.scanTimer) cancelAnimationFrame(this.scanTimer); this.scanTimer = null; for (const track of this.stream?.getTracks() || []) track.stop(); this.stream = null; this.video.srcObject = null; this.video.hidden = true; this.screen.classList.remove('scanning'); }
   stage(name, { camera = true, text = 'Connecting' } = {}) {
     const show = (selector, on) => { document.querySelector(selector).hidden = !on; };
-    show('.qr-panel', name === 'qr'); show('.scan-panel', name === 'cam'); show('#connecting-card', name === 'link'); show('#verification-card', name === 'code');
+    show('.qr-panel', name === 'qr'); show('.scan-panel', name === 'cam'); show('#connecting-card', name === 'link'); show('#diagnose-card', name === 'diag'); show('#verification-card', name === 'code');
     const auto = name === 'link' && text === 'Connecting'; document.querySelector('#connecting-text').textContent = auto ? 'Looking on your network…' : text; document.querySelector('#connecting-sub').textContent = ''; this.screen.dataset.stage = name;
-    clearTimeout(this.routeTimerA); clearTimeout(this.routeTimerB);
+    clearTimeout(this.routeTimerA); clearTimeout(this.routeTimerB); clearTimeout(this.routeTimerC);
+    if (auto) this.routeTimerC = setTimeout(() => { if (this.screen.dataset.stage === 'link') this.diagnose(); }, 25000);
     if (auto && this.peer.stun) {
       this.routeTimerA = setTimeout(() => { document.querySelector('#connecting-text').textContent = 'Not on the same network. Trying the internet…'; document.querySelector('#connecting-sub').textContent = 'Asking a public STUN server for a route. Files still go device to device.'; }, 3000);
       this.routeTimerB = setTimeout(() => { document.querySelector('#connecting-text').textContent = 'Still trying…'; document.querySelector('#connecting-sub').textContent = 'Check that both devices are online and turn off any VPN.'; }, 15000);
     }
-    const step = { qr: 0, cam: 0, link: 1, code: 2 }[name];
+    const step = { qr: 0, cam: 0, link: 1, diag: 1, code: 2 }[name];
     document.querySelectorAll('.steps li').forEach((item, index) => item.classList.toggle('active', index <= step));
-    document.querySelector('#pairing-title').textContent = { qr: 'Show this code', cam: 'Scan their code', link: 'Connecting', code: 'Check the code' }[name];
+    document.querySelector('#pairing-title').textContent = { qr: 'Show this code', cam: 'Scan their code', link: 'Connecting', diag: 'Cannot connect', code: 'Check the code' }[name];
     if (name === 'qr') this.stopCamera(); if (name === 'cam' && camera) this.startCamera();
   }
   showVerification(code) { document.querySelector('#verification-code').textContent = code; this.stopCamera(); this.stage('code'); this.announce(`Verification code ${code}`); }
-  renderState(state) { document.querySelector('#connection-details').textContent = `Connection: ${state.connection}\nICE: ${state.ice}\nControl channel: ${state.control}\nBulk channel: ${state.bulk}\nVerified: ${state.verified ? 'yes' : 'no'}`; }
+  /* Find the public address of this device via STUN, or report that the lookup is blocked. */
+  async probePublicIp() {
+    try {
+      const pc = new RTCPeerConnection({ iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] }); pc.createDataChannel('probe');
+      const found = new Promise((resolve) => { const timer = setTimeout(() => resolve(null), 4000); pc.onicecandidate = ({ candidate }) => { const match = candidate && /typ srflx/u.test(candidate.candidate) && candidate.candidate.split(' ')[4]; if (match) { clearTimeout(timer); resolve(match); } }; });
+      await pc.setLocalDescription(await pc.createOffer()); const ip = await found; pc.close(); return ip;
+    } catch { return null; }
+  }
+  async diagnose() {
+    if (this.diagnosing) return; this.diagnosing = true; this.stage('diag'); const list = document.querySelector('#diagnose-list'); const advice = document.querySelector('#diagnose-advice'); advice.innerHTML = '';
+    const names = ['Your internet', 'Public route (STUN)', `Same network as ${this.peer.remoteName === 'Peer' ? 'the other device' : this.peer.remoteName}`];
+    list.innerHTML = names.map((name, index) => `<li id="diag-${index}" class="run"><span class="m"></span><b>${SIS.escapeHtml(name)}</b><span class="r"></span></li>`).join(''); this.announce('Checking what is blocking the connection');
+    const online = navigator.onLine !== false; const localIp = online ? await this.probePublicIp() : null; const remote = /candidate:\S+ \d+ \w+ \d+ (\S+) \d+ typ srflx/u.exec(String(this.peer.remoteDescription?.sdp || '')); const remoteIp = remote?.[1] || null;
+    const result = SIS.diagnoseConnection({ online, stunOk: Boolean(localIp), localIp, remoteIp, peerName: this.peer.remoteName === 'Peer' ? 'the other device' : this.peer.remoteName });
+    for (const [index, row] of result.rows.entries()) { await new Promise((resolve) => setTimeout(resolve, 450)); if (!this.diagnosing) return; const item = document.querySelector(`#diag-${index}`); item.className = row.state; item.querySelector('.m').textContent = { ok: '✓', bad: '✕', unknown: '?', skip: '–' }[row.state]; item.querySelector('.r').textContent = row.note; }
+    advice.innerHTML = `<div class="rec"><div><b>${SIS.escapeHtml(result.advice.title)}</b><div class="muted">${SIS.escapeHtml(result.advice.text)}</div></div><button id="diagnose-retry" class="button primary" type="button">Try again</button></div>`;
+    document.querySelector('#diagnose-retry').onclick = () => { this.diagnosing = false; this.callbacks.retry?.(); }; document.querySelector('#diagnose-cancel').onclick = () => this.cancel('Pairing cancelled');
+    this.announce(result.advice.title);
+  }
+  renderState(state) {
+    if (state.connection === 'failed' && this.screen.dataset.stage === 'link') this.diagnose(); document.querySelector('#connection-details').textContent = `Connection: ${state.connection}\nICE: ${state.ice}\nControl channel: ${state.control}\nBulk channel: ${state.bulk}\nVerified: ${state.verified ? 'yes' : 'no'}`; }
   announce(message) { document.querySelector('#live-status').textContent = message; }
   error(message) { document.querySelector('#scan-progress').textContent = message; this.announce(`Pairing error: ${message}`); }
   cancel(reason) { this.close(); this.peer.close(); this.callbacks.cancel?.(reason); }
-  close() { clearTimeout(this.routeTimerA); clearTimeout(this.routeTimerB); clearInterval(this.frameTimer); clearInterval(this.cloudTimer); this.frameTimer = this.cloudTimer = null; this.stopCamera(); this.frames = []; this.currentCode = ''; document.querySelector('#pasted-code').value = ''; }
+  close() { clearTimeout(this.routeTimerA); clearTimeout(this.routeTimerB); clearTimeout(this.routeTimerC); this.diagnosing = false; clearInterval(this.frameTimer); clearInterval(this.cloudTimer); this.frameTimer = this.cloudTimer = null; this.stopCamera(); this.frames = []; this.currentCode = ''; document.querySelector('#pasted-code').value = ''; }
 }
 
 Object.assign(SIS, { PairingUI });
@@ -14038,7 +14087,7 @@ class App {
     SIS.setLanguage('en'); this.updateReconnect(); this.compatibility(); this.registerServiceWorker(); const linkedRoom = /^#CODE=([A-Z0-9]{6})$/u.exec(location.hash.toUpperCase()); if (linkedRoom) setTimeout(() => this.openCodeRoom(linkedRoom[1]), 0);
   }
   async start(role, resumeId = '') {
-    await this.destroy(); this.peer = new SIS.PeerSession({ name: document.querySelector('#device-name').value }); this.pairing = new SIS.PairingUI(this.peer, { verified: () => this.openWorkspace(role), cancel: (reason) => this.reset(reason) }); await this.pairing.start(role, resumeId);
+    await this.destroy(); this.peer = new SIS.PeerSession({ name: document.querySelector('#device-name').value }); this.pairing = new SIS.PairingUI(this.peer, { verified: () => this.openWorkspace(role), cancel: (reason) => this.reset(reason), retry: () => this.start(role, resumeId) }); await this.pairing.start(role, resumeId);
   }
   detectDeviceName() { const ua = navigator.userAgent || ''; const platform = navigator.userAgentData?.platform || navigator.platform || ''; if (/iPhone/iu.test(ua)) return 'iPhone'; if (/iPad/iu.test(ua) || /Mac/iu.test(platform) && navigator.maxTouchPoints > 1) return 'iPad'; if (/Android/iu.test(ua)) return /Mobile/iu.test(ua) ? 'Android phone' : 'Android tablet'; if (/Win/iu.test(platform) || /Windows/iu.test(ua)) return 'Windows PC'; if (/Mac/iu.test(platform) || /Macintosh/iu.test(ua)) return 'Mac'; if (/Linux/iu.test(platform) || /Linux/iu.test(ua)) return 'Linux device'; return 'Browser device'; }
   openWorkspace(role) { this.pairing?.close(); this.workspace = new SIS.Workspace(this.peer, role, { disconnect: (reason) => this.reset(reason) }); this.workspace.show(); }
