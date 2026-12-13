@@ -165,6 +165,31 @@
   .room-tabs button.on{color:var(--primary);box-shadow:inset 0 2px 0 var(--primary)}
   .room-pop{left:12px;right:12px;min-width:0}#pop-people,#pop-options{left:12px;right:12px}
 }
+/* Files: chat-style feed */
+.files-panel{display:flex;flex-direction:column}
+.files-panel .transfer-list.feed{flex:1;min-height:260px;max-height:460px;overflow:auto;margin:0 0 12px;gap:10px;align-content:start;padding:2px}
+.msg{display:flex;list-style:none}.msg.out{justify-content:flex-end}
+.fc{max-width:82%;min-width:240px;border:1px solid var(--line);border-radius:18px;padding:12px 14px;background:var(--surface-2);display:grid;gap:8px}
+.msg.out .fc{background:color-mix(in srgb,var(--primary) 14%,var(--surface));border-color:color-mix(in srgb,var(--primary) 40%,var(--line))}
+.fc-top{display:flex;align-items:center;gap:10px}.fc-top .nm{flex:1;min-width:0;display:grid}
+.ficon{display:grid;place-items:center;width:38px;height:38px;border-radius:10px;background:var(--surface);border:1px solid var(--line);font-size:.68rem;font-weight:800;color:var(--primary)}
+.fc .progress-track{margin:0}.fc .transfer-actions{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}.fc .transfer-actions:empty{display:none}
+.transfer-meta.err{color:var(--danger)}
+.offer-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 14px;margin-bottom:10px;border:1px solid color-mix(in srgb,var(--cyan) 45%,var(--line));border-radius:14px;background:color-mix(in srgb,var(--cyan) 10%,var(--surface))}
+.offer-banner .transfer-actions{display:flex;gap:6px}
+.send-tools.composer{display:flex;flex-direction:row;align-items:center;gap:8px;padding:10px 0 0;border-top:1px solid var(--line);margin-bottom:10px}
+.send-tools.composer .drop-zone{flex:1;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;padding:12px;border-width:1.5px;border-radius:14px}
+.send-tools.composer .drop-zone strong{font-size:.95rem}
+@media(max-width:700px){.fc{max-width:94%;min-width:0}.send-tools.composer{flex-wrap:wrap}.send-tools.composer .button-row{width:100%}}
+/* Connection banner and lost state */
+.conn-banner{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;margin-bottom:12px;border-radius:14px;border:1px solid color-mix(in srgb,#e39c35 55%,var(--line));background:color-mix(in srgb,#e39c35 14%,var(--surface))}
+.conn-banner.ok{border-color:color-mix(in srgb,#30be77 55%,var(--line));background:color-mix(in srgb,#30be77 14%,var(--surface))}
+.conn-banner.bad{border-color:color-mix(in srgb,var(--danger) 45%,var(--line));background:color-mix(in srgb,var(--danger) 10%,var(--surface))}
+.conn-banner .conn-actions{margin-left:auto;display:flex;gap:8px}
+.conn-banner .spin{width:16px;height:16px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:conn-spin .8s linear infinite;flex:none}
+@keyframes conn-spin{to{transform:rotate(360deg)}}
+.fc.lost{border-color:color-mix(in srgb,#e39c35 60%,var(--line))}.fc.lost .progress-track span{background:#e39c35}
+@media(prefers-reduced-motion:reduce){.conn-banner .spin{animation:none}}
 </style>
 </head>
 <body>
@@ -220,13 +245,15 @@
 
       <section id="workspace-screen" class="screen workspace" aria-labelledby="workspace-title" hidden>
         <div class="status-bar"><div class="who"><span id="peer-dot" class="status-dot"></span><div><strong id="peer-name">Peer</strong><small id="peer-status">Connecting…</small></div><span id="workspace-title" class="sr-only">Private workspace</span></div><div><span id="verified-badge" class="badge">Unverified</span><button id="disconnect" data-i18n="disconnect" class="button danger small" type="button">Disconnect</button></div></div>
+        <div id="conn-banner" class="conn-banner" role="status" hidden></div>
         <div class="seg" role="tablist" aria-label="Workspace"><button id="tab-files" class="on" type="button" role="tab" aria-selected="true">Files</button><button id="tab-code" type="button" role="tab" aria-selected="false">Code</button></div>
         <details class="diagnostics more"><summary>More</summary><label class="compact-label"><input id="alerts-toggle" type="checkbox" checked> Alerts</label><output id="diagnostics-output">Waiting for peer statistics…</output></details>
         <div class="workspace-grid">
           <section id="files-panel" class="workspace-panel files-panel" aria-labelledby="files-title">
             <div class="panel-heading"><div><p class="panel-kicker">Direct transfer</p><h2 id="files-title" data-i18n="files">Files</h2></div><div class="button-row"><output id="overall-progress">Nothing queued</output></div></div>
-            <div id="send-tools" class="send-tools"><input id="file-input" type="file" multiple hidden><input id="folder-input" type="file" webkitdirectory multiple hidden><div id="drop-zone" class="drop-zone" tabindex="0"><svg class="ico" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg><strong>Drop files here</strong><span>or click to choose files</span></div><div class="button-row"><button id="pick-files" class="button primary" type="button">Add files</button><button id="pick-folder" class="button secondary" type="button">Add folder</button><button id="discard-selection" class="button ghost" type="button" hidden>Discard selection</button></div></div>
-            <ul id="transfer-list" class="transfer-list"><li class="empty-state">Your transfer queue is empty.</li></ul>
+            <div id="offer-banner" class="offer-banner" hidden></div>
+            <ul id="transfer-list" class="transfer-list feed"><li class="empty-state">Your transfer queue is empty.</li></ul>
+            <div id="send-tools" class="send-tools composer"><input id="file-input" type="file" multiple hidden><input id="folder-input" type="file" webkitdirectory multiple hidden><div id="drop-zone" class="drop-zone" tabindex="0"><svg class="ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg><strong>Drop files here</strong><span>or click to choose</span></div><div class="button-row"><button id="pick-files" class="button primary" type="button">Add files</button><button id="pick-folder" class="button secondary" type="button">Add folder</button><button id="discard-selection" class="button ghost" type="button" hidden>Discard selection</button></div></div>
             <details class="more"><summary>Options</summary><div class="compact-settings"><label>Speed <select id="bandwidth-limit"><option value="0">Unlimited</option><option value="5">5 Mbps</option><option value="10">10 Mbps</option><option value="25">25 Mbps</option><option value="50">50 Mbps</option></select></label><label><input id="zip-folder" type="checkbox" checked> Send folder as one ZIP</label></div><div id="receive-tools" class="receive-tools" hidden><div class="compact-settings"><button id="choose-receive-folder" class="button secondary small" type="button">Choose receive folder</button><label>Auto-accept <select id="auto-accept-limit"><option value="0">Off</option><option value="10">≤10 MiB</option><option value="50">≤50 MiB</option><option value="100">≤100 MiB</option></select></label></div><div id="memory-warning" class="notice subtle"></div></div></details>
           </section>
           <section id="pad-panel" class="workspace-panel pad-panel" aria-labelledby="pad-title">
@@ -13348,7 +13375,7 @@ class TransferManager extends EventTarget {
   async waitForBuffer() {
     const channel = this.peer.bulk; if (channel.bufferedAmount <= HIGH_WATER_MARK) return;
     channel.bufferedAmountLowThreshold = HIGH_WATER_MARK / 2;
-    await new Promise((resolve) => channel.addEventListener('bufferedamountlow', resolve, { once: true }));
+    await new Promise((resolve) => { const done = () => { clearTimeout(timer); channel.removeEventListener('bufferedamountlow', done); resolve(); }; const timer = setTimeout(done, 400); channel.addEventListener('bufferedamountlow', done, { once: true }); });
   }
   async waitForRate(bytes) {
     if (!Number.isFinite(this.maxBytesPerSecond)) return;
@@ -13356,24 +13383,38 @@ class TransferManager extends EventTarget {
     if (delay > 1) await new Promise((resolve) => setTimeout(resolve, delay));
   }
   async pump(item) {
-    if (item.pumping) return; item.pumping = true; item.status = 'sending'; item.started ||= performance.now(); const hasher = new SIS.Sha256();
+    const gen = item.gen = (item.gen || 0) + 1; item.status = 'sending'; item.started ||= performance.now(); const hasher = new SIS.Sha256(); const stale = () => item.gen !== gen || item.cancelled || item.paused;
     try {
       let offset = item.acked;
       if (offset > 0) for (let cursor = 0; cursor < offset; cursor += CHUNK_SIZE) hasher.update(new Uint8Array(await item.file.slice(cursor, Math.min(offset, cursor + CHUNK_SIZE)).arrayBuffer()));
-      while (offset < item.size && !item.cancelled) {
-        if (item.paused) break; await this.waitForBuffer();
-        const bytes = new Uint8Array(await item.file.slice(offset, Math.min(item.size, offset + CHUNK_SIZE)).arrayBuffer()); hasher.update(bytes);
-        await this.waitForRate(bytes.length);
+      while (offset < item.size && !stale()) {
+        await this.waitForBuffer(); if (stale()) break;
+        const bytes = new Uint8Array(await item.file.slice(offset, Math.min(item.size, offset + CHUNK_SIZE)).arrayBuffer()); if (stale()) break; hasher.update(bytes);
+        await this.waitForRate(bytes.length); if (stale()) break;
         this.peer.sendBulk(frameChunk({ id: item.id, offset }, bytes)); offset += bytes.length; item.sent = offset; this.update(item);
       }
-      if (offset === item.size && !item.cancelled) { item.digest = hasher.hex(); item.status = 'verifying'; this.peer.sendControl({ type: 'file-complete', id: item.id, size: item.size, digest: item.digest }); this.update(item); }
-    } catch (error) { item.status = 'failed'; item.error = error.message; this.update(item); }
-    finally { item.pumping = false; }
+      if (offset === item.size && item.gen === gen && !item.cancelled) { item.digest = hasher.hex(); item.status = 'verifying'; this.peer.sendControl({ type: 'file-complete', id: item.id, size: item.size, digest: item.digest }); this.update(item); }
+    } catch (error) { if (item.gen === gen) { item.status = 'failed'; item.error = error.message; this.update(item); } }
+  }
+  /* Connection dropped: pause live transfers locally and remember they were not paused by the user. */
+  connectionLost() {
+    for (const item of [...this.outgoing.values(), ...this.incoming.values()]) if (['sending', 'receiving'].includes(item.status)) { item.paused = true; item.autoPaused = true; item.status = 'paused'; this.update(item); }
+  }
+  /* Connection back: the receiver says where it stopped, the sender continues from there. */
+  connectionRestored() {
+    for (const item of this.incoming.values()) if (item.autoPaused) { item.autoPaused = false; item.paused = false; item.status = 'receiving'; this.peer.sendControl({ type: 'file-resume', id: item.id, offset: item.received }); this.update(item); }
+    for (const item of this.outgoing.values()) if (item.autoPaused) { item.autoPaused = false; this.peer.sendControl({ type: 'file-sync', id: item.id }); this.update(item); }
+  }
+  /* Connection gone for good: nothing can continue. */
+  connectionFailed(message) {
+    for (const item of [...this.outgoing.values(), ...this.incoming.values()]) if (['sending', 'receiving', 'paused', 'offered', 'verifying'].includes(item.status)) { item.status = 'failed'; item.error = message; item.cancelled = true; item.sink?.close(false).catch(() => {}); this.update(item); }
   }
   async onBulk(raw) {
     try {
       const { header, bytes } = unframeChunk(raw); const item = this.incoming.get(header.id);
-      SIS.assert(item?.status === 'receiving' && !item.paused, 'Unexpected file chunk', 'BAD_STATE');
+      if (item && (item.paused || ['paused', 'completed'].includes(item.status))) return;
+      SIS.assert(item?.status === 'receiving', 'Unexpected file chunk', 'BAD_STATE');
+      if (Number.isSafeInteger(header.offset) && header.offset < item.received) return;
       SIS.assert(Number.isSafeInteger(header.offset) && header.offset === item.received, 'Unexpected file offset', 'BAD_OFFSET');
       SIS.assert(bytes.length > 0 && bytes.length <= 256 * 1024 && item.received + bytes.length <= item.size, 'Invalid chunk size', 'BAD_FRAME');
       await item.sink.write(item.received, bytes); item.hasher.update(bytes); item.received += bytes.length;
@@ -13392,9 +13433,10 @@ class TransferManager extends EventTarget {
       const outgoing = this.outgoing.get(id); const incoming = this.incoming.get(id);
       if (message.type === 'file-accept') { SIS.assert(outgoing && message.offset === outgoing.acked, 'Invalid acceptance offset', 'BAD_OFFSET'); this.pump(outgoing); }
       else if (message.type === 'file-reject') { SIS.assert(outgoing, 'Unknown transfer', 'NOT_FOUND'); outgoing.status = 'rejected'; this.update(outgoing); }
-      else if (message.type === 'file-ack') { SIS.assert(outgoing && Number.isSafeInteger(message.offset) && message.offset >= outgoing.acked && message.offset <= outgoing.sent, 'Invalid acknowledgement', 'BAD_OFFSET'); outgoing.acked = message.offset; this.update(outgoing); }
+      else if (message.type === 'file-ack') { SIS.assert(outgoing && Number.isSafeInteger(message.offset) && message.offset >= outgoing.acked && message.offset <= outgoing.size, 'Invalid acknowledgement', 'BAD_OFFSET'); outgoing.acked = message.offset; this.update(outgoing); }
       else if (message.type === 'file-pause') { const item = outgoing || incoming; SIS.assert(item, 'Unknown transfer', 'NOT_FOUND'); item.paused = true; item.status = 'paused'; this.update(item); }
-      else if (message.type === 'file-resume') { const item = outgoing || incoming; SIS.assert(item, 'Unknown transfer', 'NOT_FOUND'); item.paused = false; item.status = outgoing ? 'sending' : 'receiving'; this.update(item); if (outgoing) { outgoing.acked = message.offset; this.pump(outgoing); } }
+      else if (message.type === 'file-resume') { const item = outgoing || incoming; SIS.assert(item, 'Unknown transfer', 'NOT_FOUND'); if (outgoing && (outgoing.status === 'completed' || (outgoing.status === 'verifying' && message.offset >= outgoing.size))) return; item.paused = false; item.status = outgoing ? 'sending' : 'receiving'; this.update(item); if (outgoing) { SIS.assert(Number.isSafeInteger(message.offset) && message.offset >= 0 && message.offset <= outgoing.size && message.offset <= outgoing.sent, 'Invalid resume offset', 'BAD_OFFSET'); outgoing.acked = outgoing.sent = message.offset; this.pump(outgoing); } }
+      else if (message.type === 'file-sync') { SIS.assert(incoming, 'Unknown transfer', 'NOT_FOUND'); if (['receiving', 'paused'].includes(incoming.status) && !(incoming.paused && !incoming.autoPaused)) { incoming.autoPaused = false; incoming.paused = false; incoming.status = 'receiving'; this.peer.sendControl({ type: 'file-resume', id, offset: incoming.received }); this.update(incoming); } }
       else if (message.type === 'file-cancel') await this.cancel(id, false);
       else if (message.type === 'file-complete') {
         SIS.assert(incoming && message.size === incoming.size && /^[0-9a-f]{64}$/u.test(message.digest), 'Invalid completion record', 'BAD_SCHEMA');
@@ -13404,8 +13446,8 @@ class TransferManager extends EventTarget {
     } catch (error) { this.notify('error', { message: error.message, code: error.code }); const item = this.incoming.get(message.id); if (item) { item.status = 'failed'; item.error = error.message; item.sink?.close(false).catch(() => {}); this.update(item); } }
   }
   async finishIncoming(item) {
-    const expected = item.pendingComplete?.digest; SIS.assert(expected && item.received === item.size, 'File is not complete', 'BAD_STATE');
-    const digest = item.hasher.hex(); SIS.assert(digest === expected, 'SHA-256 integrity check failed', 'CHECKSUM_MISMATCH');
+    if (item.finishing) return; const expected = item.pendingComplete?.digest; SIS.assert(expected && item.received === item.size, 'File is not complete', 'BAD_STATE');
+    item.finishing = true; const digest = item.hasher.hex(); SIS.assert(digest === expected, 'SHA-256 integrity check failed', 'CHECKSUM_MISMATCH');
     item.pendingComplete = null; item.status = 'completed'; item.result = await item.sink.close(true); this.peer.sendControl({ type: 'file-verified', id: item.id, digest }); this.update(item);
   }
   update(item) {
@@ -13695,7 +13737,7 @@ class TransferUI {
     drop.onclick = () => document.querySelector('#file-input').click();
     drop.onkeydown = (event) => { if (event.key === 'Enter' || event.key === ' ') document.querySelector('#file-input').click(); };
     document.onpaste = (event) => { if (event.target.closest('.editor-wrap')) return; const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/')); if (files.length) this.add(files); };
-    this.list.onclick = (event) => this.action(event);
+    this.list.onclick = (event) => this.action(event); document.querySelector('#offer-banner').onclick = (event) => this.action(event);
     manager.addEventListener('queue', ({ detail }) => { if (detail.removed) this.items.delete(detail.removed); for (const item of detail.items || []) this.items.set(item.id, item); this.render(); });
     manager.addEventListener('offer', ({ detail }) => { this.items.set(detail.id, detail); this.render(); this.announce(`Incoming file ${detail.name}`); this.maybeAutoAccept(detail); });
     manager.addEventListener('progress', ({ detail }) => { const prior = this.items.get(detail.id) || {}; this.items.set(detail.id, { ...prior, ...detail }); if (detail.result?.blob) this.download(detail.result); this.render(); });
@@ -13729,6 +13771,8 @@ class TransferUI {
   async action(event) {
     const button = event.target.closest('button[data-action]'); if (!button) return; const { id, action } = button.dataset;
     try {
+      if (action === 'accept-all') { for (const item of [...this.items.values()].filter((entry) => entry.status === 'offered')) await this.prepareAccept(item.id); return; }
+      if (action === 'reject-all') { for (const item of [...this.items.values()].filter((entry) => entry.status === 'offered')) this.manager.reject(item.id); return; }
       if (action === 'send') this.manager.offer(id);
       else if (action === 'remove') this.manager.remove(id);
       else if (action === 'pause') this.manager.pause(id);
@@ -13752,22 +13796,40 @@ class TransferUI {
   }
   download(result) { const url = URL.createObjectURL(result.blob); const anchor = document.createElement('a'); anchor.href = url; anchor.download = result.name; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
   controls(item) {
-    if (item.status === 'queued') return `<button class="button ghost small" aria-label="Move up" data-action="up" data-id="${item.id}">↑</button><button class="button ghost small" aria-label="Move down" data-action="down" data-id="${item.id}">↓</button><button class="button primary small" data-action="send" data-id="${item.id}">Send</button><button class="button ghost small" data-action="remove" data-id="${item.id}">Remove file</button>`;
-    if (item.status === 'offered') return `<button class="button primary small" data-action="accept" data-id="${item.id}">Choose destination & accept</button><button class="button ghost small" data-action="reject" data-id="${item.id}">Reject</button>`;
-    if (['sending','receiving'].includes(item.status)) return `<button class="button ghost small" data-action="pause" data-id="${item.id}">Pause</button><button class="button danger small" data-action="cancel" data-id="${item.id}">Cancel</button>`;
-    if (item.status === 'paused') return `<button class="button primary small" data-action="resume" data-id="${item.id}">Resume</button><button class="button danger small" data-action="cancel" data-id="${item.id}">Cancel</button>`;
+    const b = (cls, action, label, aria = '') => `<button class="button ${cls} small" data-action="${action}" data-id="${item.id}"${aria ? ` aria-label="${aria}"` : ''}>${label}</button>`;
+    if (item.status === 'queued') return b('primary', 'send', 'Send') + b('ghost', 'up', '↑', 'Move up') + b('ghost', 'down', '↓', 'Move down') + b('ghost', 'remove', 'Remove');
+    if (item.status === 'offered') return b('primary', 'accept', 'Accept') + b('ghost', 'reject', 'Reject');
+    if (['sending', 'receiving'].includes(item.status)) return b('ghost', 'pause', 'Pause') + b('danger', 'cancel', 'Cancel');
+    if (item.status === 'paused') return (item.autoPaused ? '' : b('primary', 'resume', 'Resume')) + b('danger', 'cancel', 'Cancel');
     return '';
+  }
+  statusText(item, out) {
+    const s = item.status || 'queued';
+    if (item.speed && ['sending', 'receiving'].includes(s)) return `${formatBytes(item.speed)}/s · ${formatTime(item.eta)} left`;
+    if (s === 'paused' && item.autoPaused) return `Connection lost · ${Math.round((item.received ?? item.acked ?? item.sent ?? 0) / (item.size || 1) * 100)}% saved`;
+    if (s === 'completed') return out ? 'Sent' : 'Received';
+    if (s === 'offered') return 'Waiting for you';
+    if (s === 'queued') return 'Ready to send';
+    if (s === 'sending' && !out) return 'Receiving';
+    return s.charAt(0).toUpperCase() + s.slice(1);
   }
   render() {
     const values = [...new Map([...this.manager.outgoing, ...this.items].map(([id, item]) => [id, item])).values()];
     document.querySelector('#discard-selection').hidden = ![...this.manager.outgoing.values()].some((item) => item.status === 'queued');
+    const banner = document.querySelector('#offer-banner'); const offers = values.filter((item) => item.status === 'offered' && !this.manager.outgoing.has(item.id));
+    banner.hidden = offers.length < 2;
+    if (offers.length > 1) banner.innerHTML = `<span><strong>${offers.length} files incoming</strong> · ${formatBytes(offers.reduce((sum, item) => sum + item.size, 0))}</span><span class="transfer-actions"><button class="button primary small" data-action="accept-all" type="button">Accept all</button><button class="button ghost small" data-action="reject-all" type="button">Reject all</button></span>`;
     if (!values.length) { this.list.innerHTML = '<li class="empty-state">Your transfer queue is empty.</li>'; document.querySelector('#overall-progress').textContent = 'Nothing queued'; return; }
     let total = 0; let done = 0;
     this.list.innerHTML = values.map((item) => {
-      const progress = item.received ?? item.acked ?? item.sent ?? 0; total += item.size; done += progress; const percent = item.size ? Math.min(100, progress / item.size * 100) : item.status === 'completed' ? 100 : 0;
-      return `<li class="transfer-item"><div class="transfer-top"><div><div class="transfer-name">${SIS.escapeHtml(item.path || item.name)}</div><div class="transfer-meta">${formatBytes(item.size)} · ${SIS.escapeHtml(item.status || 'queued')}</div></div><strong>${percent.toFixed(0)}%</strong></div><div class="progress-track" aria-label="${percent.toFixed(0)} percent"><span style="width:${percent}%"></span></div><div class="transfer-top"><span class="transfer-meta">${item.speed ? `${formatBytes(item.speed)}/s · ${formatTime(item.eta)} left` : item.error ? SIS.escapeHtml(item.error) : 'Ready'}</span><div class="transfer-actions">${this.controls(item)}</div></div></li>`;
+      const out = this.manager.outgoing.has(item.id); const progress = item.received ?? item.acked ?? item.sent ?? 0; total += item.size; done += progress;
+      const percent = item.size ? Math.min(100, progress / item.size * 100) : item.status === 'completed' ? 100 : 0; const live = ['sending', 'receiving', 'paused'].includes(item.status); const lost = item.status === 'paused' && item.autoPaused;
+      const name = item.path || item.name; const ext = (name.includes('.') ? name.split('.').pop() : 'FILE').toUpperCase().slice(0, 4);
+      const note = item.error ? `<span class="transfer-meta err">${SIS.escapeHtml(item.error)}</span>` : '';
+      return `<li class="msg ${out ? 'out' : 'in'}"><div class="fc${lost ? ' lost' : ''}"><div class="fc-top"><span class="ficon">${SIS.escapeHtml(ext)}</span><div class="nm"><b class="transfer-name">${SIS.escapeHtml(name)}</b><small class="transfer-meta">${formatBytes(item.size)} · ${out ? 'You' : 'Them'} · ${SIS.escapeHtml(this.statusText(item, out))}</small></div>${live ? `<strong>${percent.toFixed(0)}%</strong>` : ''}</div>${live ? `<div class="progress-track" aria-label="${percent.toFixed(0)} percent"><span style="width:${percent}%"></span></div>` : ''}${note}<div class="transfer-actions">${this.controls(item)}</div></div></li>`;
     }).join('');
     document.querySelector('#overall-progress').textContent = `${formatBytes(done)} of ${formatBytes(total)}`;
+    this.list.scrollTop = this.list.scrollHeight;
   }
   announce(message) { document.querySelector('#live-status').textContent = message; }
 }
@@ -13898,7 +13960,29 @@ class Workspace {
   }
   showTab(tab) { this.screen.classList.toggle('pad-active', tab === 'code'); for (const name of ['files', 'code']) { const button = document.querySelector(`#tab-${name}`); button.classList.toggle('on', name === tab); button.setAttribute('aria-selected', String(name === tab)); } }
   show() { document.querySelector('#pairing-screen').hidden = true; this.screen.hidden = false; document.querySelector('#peer-name').textContent = this.peer.remoteName; document.querySelector('#verified-badge').textContent = 'Verified'; document.querySelector('#verified-badge').classList.add('verified'); this.state(this.peer.state); document.querySelector('#files-title').focus?.(); this.announce('Verified private workspace ready'); }
-  state(state) { const online = state.connection === 'connected' && state.control === 'open' && state.bulk === 'open'; document.querySelector('#peer-dot').classList.toggle('online', online); document.querySelector('#peer-status').textContent = online ? 'Connected · direct' : 'Connecting…'; if (online && !this.onlineNotified) { this.onlineNotified = true; this.notifier.alert('success'); } if (!this.closing && ['failed','closed','disconnected'].includes(state.connection)) this.remoteDisconnected(state.connection); }
+  state(state) {
+    const online = state.connection === 'connected' && state.control === 'open' && state.bulk === 'open'; document.querySelector('#peer-dot').classList.toggle('online', online); document.querySelector('#peer-status').textContent = online ? 'Connected · direct' : this.onlineNotified ? 'Reconnecting…' : 'Connecting…';
+    if (online && !this.onlineNotified) { this.onlineNotified = true; this.notifier.alert('success'); }
+    if (this.closing || this.dead) return;
+    if (['failed', 'closed'].includes(state.connection)) this.connectionFailed(); else if (online) this.connectionRestored(); else if (this.onlineNotified) this.connectionLost();
+  }
+  banner(kind, html) { const el = document.querySelector('#conn-banner'); el.hidden = !html; el.className = `conn-banner ${kind || ''}`; el.innerHTML = html || ''; }
+  pausedCount() { return [...this.manager.outgoing.values(), ...this.manager.incoming.values()].filter((item) => item.autoPaused).length; }
+  connectionLost() {
+    if (this.lostAt) return; this.lostAt = Date.now(); this.manager.connectionLost(); const count = this.pausedCount();
+    this.banner('warn', `<span class="spin" aria-hidden="true"></span><span><strong>Connection lost.</strong> ${count ? `${count} transfer${count === 1 ? '' : 's'} paused. ` : ''}Reconnecting…</span>`); this.announce('Connection lost. Reconnecting.'); this.notifier.alert('error');
+    this.lostTimer = setTimeout(() => this.connectionFailed(), 30000);
+  }
+  connectionRestored() {
+    if (!this.lostAt) return; clearTimeout(this.lostTimer); this.lostAt = 0; const count = this.pausedCount(); this.manager.connectionRestored();
+    this.banner('ok', `<span><strong>Back online.</strong> ${count ? `Resuming ${count} transfer${count === 1 ? '' : 's'} where ${count === 1 ? 'it' : 'they'} stopped.` : 'Connection restored.'}</span>`); this.announce('Back online. Resuming transfers.'); this.notifier.alert('success');
+    clearTimeout(this.bannerTimer); this.bannerTimer = setTimeout(() => { if (!this.lostAt && !this.dead) this.banner('', ''); }, 5000);
+  }
+  connectionFailed() {
+    if (this.dead || this.closing) return; this.dead = true; clearTimeout(this.lostTimer); clearInterval(this.diagnosticsTimer); this.manager.connectionFailed('Connection lost'); document.querySelector('#peer-dot').classList.remove('online'); document.querySelector('#peer-status').textContent = 'Disconnected';
+    this.banner('bad', '<span><strong>Connection lost.</strong> Unfinished transfers stopped. Reconnect to the saved device to continue with new transfers.</span><span class="conn-actions"><button id="conn-reconnect" class="button primary small" type="button">Reconnect</button></span>'); document.querySelector('#conn-reconnect').onclick = () => this.disconnect('Connection lost. Use Reconnect on the home screen.');
+    this.announce('Connection lost. Transfers stopped.'); this.notifier.alert('error');
+  }
   async updateDiagnostics() {
     try {
       const reports = await this.peer.pc?.getStats?.(); if (!reports) return; let pair; let sent = 0; let received = 0;
@@ -13906,9 +13990,8 @@ class Workspace {
       const rtt = pair?.currentRoundTripTime != null ? `${Math.round(pair.currentRoundTripTime * 1000)} ms RTT` : 'RTT unavailable'; const bandwidth = pair?.availableOutgoingBitrate ? `${SIS.formatBytes(pair.availableOutgoingBitrate / 8)}/s available` : 'bandwidth estimate unavailable'; document.querySelector('#diagnostics-output').textContent = `${rtt} · ${bandwidth} · sent ${SIS.formatBytes(sent)} · received ${SIS.formatBytes(received)}`;
     } catch { document.querySelector('#diagnostics-output').textContent = 'Statistics unavailable in this browser.'; }
   }
-  async remoteDisconnected(state) { this.closing = true; clearInterval(this.diagnosticsTimer); this.padUI.close(); await this.manager.close(); this.notifier.alert('error'); this.announce(`Peer connection ${state}; transient session data cleared`); this.callbacks.disconnect?.(`Peer ${state}. Start a new session to reconnect.`); }
   announce(message) { document.querySelector('#live-status').textContent = message; }
-  async disconnect(reason) { this.closing = true; clearInterval(this.diagnosticsTimer); this.padUI.close(); await this.manager.close(); this.peer.close(); this.screen.hidden = true; this.padScreen.hidden = true; this.callbacks.disconnect?.(reason); }
+  async disconnect(reason) { this.closing = true; clearInterval(this.diagnosticsTimer); clearTimeout(this.lostTimer); clearTimeout(this.bannerTimer); this.padUI.close(); await this.manager.close(); this.peer.close(); this.screen.hidden = true; this.padScreen.hidden = true; this.callbacks.disconnect?.(reason); }
 }
 
 Object.assign(SIS, { Workspace });
