@@ -238,7 +238,7 @@
             <input id="qr-image-input" type="file" accept="image/*" hidden><div class="button-row"><button id="start-camera" class="button primary" type="button">Start camera</button><button id="scan-image" class="button ghost" type="button">QR image</button><button id="paste-code" class="button ghost" type="button">Paste code</button></div>
           </article>
         </div>
-        <article id="connecting-card" class="panel connecting" hidden><div class="ring" aria-hidden="true"></div><h2 id="connecting-text">Connecting</h2></article>
+        <article id="connecting-card" class="panel connecting" hidden><div class="ring" aria-hidden="true"></div><h2 id="connecting-text">Connecting</h2><p id="connecting-sub" class="muted"></p></article>
         <article id="verification-card" class="panel verification" hidden><h2>Same code on both screens?</h2><output id="verification-code">--- ---</output><div class="button-row"><button id="confirm-verification" class="button primary" type="button">Yes, same</button><button id="reject-verification" class="button danger" type="button">No</button></div></article>
         <details class="technical"><summary>Connection details</summary><pre id="connection-details">Not connected</pre></details>
       </section>
@@ -13069,6 +13069,7 @@ Object.assign(SIS, { qrMatrix, drawQr, QR_SIZE });
 
 {
 const SIS = globalThis.ShareInSync ||= {};
+const STUN_SERVERS = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 
 function emit(target, type, detail) { const event = new Event(type); event.detail = detail; target.dispatchEvent(event); }
 
@@ -13078,14 +13079,14 @@ class PeerSession extends EventTarget {
     this.id = options.id || SIS.randomId(10);
     this.name = String(options.name || 'Peer').replace(/[\u0000-\u001f<>]/gu, '').trim().slice(0, 24) || 'Peer'; this.remoteName = 'Peer';
     this.rtcFactory = options.rtcFactory || ((config) => new RTCPeerConnection(config));
-    this.pc = null; this.control = null; this.bulk = null; this.role = null;
+    this.stun = options.stun !== false; this.pc = null; this.control = null; this.bulk = null; this.role = null;
     this.localDescription = null; this.remoteDescription = null;
     this.localVerified = false; this.remoteVerified = false; this.verificationCode = null;
   }
 
   createConnection(role) {
     this.close(); this.role = role;
-    this.pc = this.rtcFactory({ iceServers: [], bundlePolicy: 'max-bundle' });
+    this.pc = this.rtcFactory({ iceServers: this.stun ? STUN_SERVERS : [], bundlePolicy: 'max-bundle' });
     this.pc.addEventListener('connectionstatechange', () => emit(this, 'state', this.state));
     this.pc.addEventListener('iceconnectionstatechange', () => emit(this, 'state', this.state));
     if (role === 'sender') {
@@ -13111,6 +13112,16 @@ class PeerSession extends EventTarget {
     channel.addEventListener('error', () => emit(this, 'error', { message: `${kind} channel failed` }));
   }
 
+  /* Which path the connection took: 'lan' (same network), 'internet' (public address found via STUN), 'relay' or null. */
+  async route() {
+    try {
+      const reports = await this.pc?.getStats?.(); if (!reports) return null; const byId = new Map(); reports.forEach((report) => byId.set(report.id, report)); let pair = null;
+      reports.forEach((report) => { if (report.type === 'candidate-pair' && report.state === 'succeeded' && (report.nominated || !pair)) pair = report; });
+      if (!pair) return null; const types = [byId.get(pair.localCandidateId)?.candidateType, byId.get(pair.remoteCandidateId)?.candidateType];
+      if (types.includes('relay')) return 'relay'; if (types.some((type) => type === 'srflx' || type === 'prflx')) return 'internet'; return types.every((type) => type === 'host') ? 'lan' : null;
+    } catch { return null; }
+  }
+
   async waitForIce(timeout = 8000) {
     if (this.pc.iceGatheringState === 'complete') return;
     await new Promise((resolve) => {
@@ -13128,6 +13139,7 @@ class PeerSession extends EventTarget {
   }
 
   async acceptOffer(description) {
+    this.stun = this.stun && /typ srflx/u.test(String(description?.sdp || ''));
     this.createConnection('receiver'); this.remoteDescription = description;
     await this.pc.setRemoteDescription(description);
   }
@@ -13583,7 +13595,7 @@ class PairingUI {
     const encoded = SIS.encodeSignal('offer', description);
     try {
       const id = resumeId || await SIS.createCloudSession(); this.previousCloudAnswer = resumeId ? (await SIS.readCloudSignals(id)).answer : null; await SIS.publishCloudSignal(id, 'offer', encoded); this.saveCloudSession(id, { lastOffer: encoded }); this.showCloudSession(id); this.pollCloudAnswer();
-    } catch (error) { this.announce('Fast pairing unavailable; using offline QR'); this.showSignal('offer', description); }
+    } catch (error) { this.announce('Fast pairing unavailable; using offline QR'); this.peer.stun = false; try { this.showSignal('offer', await this.peer.createOffer()); } catch { this.showSignal('offer', description); } }
   }
   showCloudSession(id) {
     this.currentCode = `SISC|${id}`; this.frames = [this.currentCode]; this.frameIndex = 0; document.querySelector('#qr-placeholder').hidden = true; this.canvas.hidden = false; this.drawFrame();
@@ -13693,7 +13705,12 @@ class PairingUI {
   stage(name, { camera = true, text = 'Connecting' } = {}) {
     const show = (selector, on) => { document.querySelector(selector).hidden = !on; };
     show('.qr-panel', name === 'qr'); show('.scan-panel', name === 'cam'); show('#connecting-card', name === 'link'); show('#verification-card', name === 'code');
-    document.querySelector('#connecting-text').textContent = text; this.screen.dataset.stage = name;
+    const auto = name === 'link' && text === 'Connecting'; document.querySelector('#connecting-text').textContent = auto ? 'Looking on your network…' : text; document.querySelector('#connecting-sub').textContent = ''; this.screen.dataset.stage = name;
+    clearTimeout(this.routeTimerA); clearTimeout(this.routeTimerB);
+    if (auto && this.peer.stun) {
+      this.routeTimerA = setTimeout(() => { document.querySelector('#connecting-text').textContent = 'Not on the same network. Trying the internet…'; document.querySelector('#connecting-sub').textContent = 'Asking a public STUN server for a route. Files still go device to device.'; }, 3000);
+      this.routeTimerB = setTimeout(() => { document.querySelector('#connecting-text').textContent = 'Still trying…'; document.querySelector('#connecting-sub').textContent = 'Check that both devices are online and turn off any VPN.'; }, 15000);
+    }
     const step = { qr: 0, cam: 0, link: 1, code: 2 }[name];
     document.querySelectorAll('.steps li').forEach((item, index) => item.classList.toggle('active', index <= step));
     document.querySelector('#pairing-title').textContent = { qr: 'Show this code', cam: 'Scan their code', link: 'Connecting', code: 'Check the code' }[name];
@@ -13704,7 +13721,7 @@ class PairingUI {
   announce(message) { document.querySelector('#live-status').textContent = message; }
   error(message) { document.querySelector('#scan-progress').textContent = message; this.announce(`Pairing error: ${message}`); }
   cancel(reason) { this.close(); this.peer.close(); this.callbacks.cancel?.(reason); }
-  close() { clearInterval(this.frameTimer); clearInterval(this.cloudTimer); this.frameTimer = this.cloudTimer = null; this.stopCamera(); this.frames = []; this.currentCode = ''; document.querySelector('#pasted-code').value = ''; }
+  close() { clearTimeout(this.routeTimerA); clearTimeout(this.routeTimerB); clearInterval(this.frameTimer); clearInterval(this.cloudTimer); this.frameTimer = this.cloudTimer = null; this.stopCamera(); this.frames = []; this.currentCode = ''; document.querySelector('#pasted-code').value = ''; }
 }
 
 Object.assign(SIS, { PairingUI });
@@ -13961,8 +13978,9 @@ class Workspace {
   showTab(tab) { this.screen.classList.toggle('pad-active', tab === 'code'); for (const name of ['files', 'code']) { const button = document.querySelector(`#tab-${name}`); button.classList.toggle('on', name === tab); button.setAttribute('aria-selected', String(name === tab)); } }
   show() { document.querySelector('#pairing-screen').hidden = true; this.screen.hidden = false; document.querySelector('#peer-name').textContent = this.peer.remoteName; document.querySelector('#verified-badge').textContent = 'Verified'; document.querySelector('#verified-badge').classList.add('verified'); this.state(this.peer.state); document.querySelector('#files-title').focus?.(); this.announce('Verified private workspace ready'); }
   state(state) {
-    const online = state.connection === 'connected' && state.control === 'open' && state.bulk === 'open'; document.querySelector('#peer-dot').classList.toggle('online', online); document.querySelector('#peer-status').textContent = online ? 'Connected · direct' : this.onlineNotified ? 'Reconnecting…' : 'Connecting…';
+    const online = state.connection === 'connected' && state.control === 'open' && state.bulk === 'open'; document.querySelector('#peer-dot').classList.toggle('online', online); document.querySelector('#peer-status').textContent = online ? (this.routeLabel || 'Connected · direct') : this.onlineNotified ? 'Reconnecting…' : 'Connecting…';
     if (online && !this.onlineNotified) { this.onlineNotified = true; this.notifier.alert('success'); }
+    if (online && !this.routeLabel) this.peer.route?.().then((route) => { this.routeLabel = { lan: 'Connected · same network', internet: 'Connected · over the internet', relay: 'Connected · via relay' }[route] || 'Connected · direct'; if (!this.lostAt && !this.dead) document.querySelector('#peer-status').textContent = this.routeLabel; });
     if (this.closing || this.dead) return;
     if (['failed', 'closed'].includes(state.connection)) this.connectionFailed(); else if (online) this.connectionRestored(); else if (this.onlineNotified) this.connectionLost();
   }
