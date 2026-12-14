@@ -13228,6 +13228,7 @@ class PeerSession extends EventTarget {
     const view = (description) => { try { return SIS.compactSdp(description.sdp); } catch { return description; } };
     this.verificationCode = await SIS.shortCode(SIS.canonicalJson({ offer: view(offer), answer: view(answer) }));
     emit(this, 'verification', { code: this.verificationCode });
+    if (this.pendingVerify) { const raw = this.pendingVerify; this.pendingVerify = null; this.receiveControl(raw); }
   }
 
   confirmVerification() {
@@ -13244,6 +13245,7 @@ class PeerSession extends EventTarget {
     try {
       const message = SIS.parseJson(raw, 256 * 1024);
       SIS.assert(typeof message.type === 'string' && message.type.length < 40, 'Invalid control message', 'BAD_SCHEMA');
+      if (message.type === 'verify' && !this.verificationCode) { this.pendingVerify = raw; return; }
       if (message.type === 'verify') {
         SIS.assert(message.code === this.verificationCode, 'Peer verification code does not match', 'VERIFY_MISMATCH');
         this.remoteName = String(message.name || 'Peer').replace(/[\u0000-\u001f<>]/gu, '').trim().slice(0, 24) || 'Peer'; this.remoteVerified = true; emit(this, 'peername', { name: this.remoteName }); this.updateVerified(); return;
@@ -13650,6 +13652,55 @@ class Notifier {
   }
 }
 Object.assign(SIS, { Notifier });
+
+}
+
+{
+const SIS = globalThis.ShareInSync ||= {};
+const MAX_PAD_CHARS = 1024 * 1024;
+
+class SharedPad extends EventTarget {
+  constructor(peer, author = peer.id) {
+    super(); this.peer = peer; this.author = author; this.clock = 0; this.text = ''; this.language = 'text'; this.remoteSelection = null;
+    peer.addEventListener('control', ({ detail }) => this.onControl(detail));
+  }
+  publish(type, detail) { SIS.dispatchDetail(this, type, detail); }
+  localEdit(text, selection = null) {
+    SIS.assert(typeof text === 'string' && text.length <= MAX_PAD_CHARS, 'Pad is limited to 1 MiB of text', 'TOO_LARGE');
+    this.clock += 1; this.text = text;
+    const message = { type: 'pad-op', clock: this.clock, author: this.author, text, selection: this.validSelection(selection) };
+    this.peer.sendControl(message); this.publish('change', { text, local: true, clock: this.clock });
+  }
+  setLanguage(language) {
+    SIS.assert(SIS.SUPPORTED_LANGUAGES.includes(language), 'Unsupported language', 'BAD_SCHEMA');
+    this.language = language; this.peer.sendControl({ type: 'pad-language', language }); this.publish('language', { language, local: true });
+  }
+  clear() { this.localEdit('', { start: 0, end: 0 }); this.peer.sendControl({ type: 'pad-cleared' }); }
+  presence(selection) { this.peer.sendControl({ type: 'pad-presence', author: this.author, selection: this.validSelection(selection) }); }
+  validSelection(selection) {
+    if (!selection) return null; const start = Number(selection.start); const end = Number(selection.end);
+    SIS.assert(Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && end >= start && end <= MAX_PAD_CHARS, 'Invalid selection', 'BAD_SCHEMA'); return { start, end };
+  }
+  wins(message) { return message.clock > this.clock || (message.clock === this.clock && String(message.author) > this.author); }
+  onControl(message) {
+    try {
+      if (message.type === 'pad-op') {
+        SIS.assert(Number.isSafeInteger(message.clock) && message.clock > 0 && typeof message.author === 'string' && message.author.length <= 20, 'Invalid pad revision', 'BAD_SCHEMA');
+        SIS.assert(typeof message.text === 'string' && message.text.length <= MAX_PAD_CHARS, 'Invalid pad text', 'TOO_LARGE'); this.validSelection(message.selection);
+        if (this.wins(message)) { this.clock = message.clock; this.text = message.text; this.remoteSelection = message.selection; this.publish('change', { text: this.text, local: false, clock: this.clock, selection: message.selection }); }
+        else if (message.clock < this.clock) this.peer.sendControl({ type: 'pad-sync', clock: this.clock, author: this.author, text: this.text, language: this.language });
+      } else if (message.type === 'pad-sync') {
+        if (this.wins(message)) { SIS.assert(typeof message.text === 'string' && message.text.length <= MAX_PAD_CHARS, 'Invalid pad sync', 'BAD_SCHEMA'); this.clock = message.clock; this.text = message.text; this.language = SIS.SUPPORTED_LANGUAGES.includes(message.language) ? message.language : 'text'; this.publish('change', { text: this.text, local: false, resynced: true }); }
+      } else if (message.type === 'pad-language') {
+        SIS.assert(SIS.SUPPORTED_LANGUAGES.includes(message.language), 'Unsupported language', 'BAD_SCHEMA'); this.language = message.language; this.publish('language', { language: this.language, local: false });
+      } else if (message.type === 'pad-presence') { this.remoteSelection = this.validSelection(message.selection); this.publish('presence', { author: message.author, selection: this.remoteSelection }); }
+      else if (message.type === 'pad-cleared') this.publish('cleared', { remote: true });
+    } catch (error) { this.publish('error', { message: error.message, code: error.code }); }
+  }
+  close() { this.text = ''; this.clock = 0; this.remoteSelection = null; this.publish('change', { text: '', local: false, closed: true }); }
+}
+
+Object.assign(SIS, { MAX_PAD_CHARS, SharedPad });
 
 }
 
@@ -14228,7 +14279,13 @@ class App {
   isStandalone() { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
   isIos() { return /iPhone|iPad|iPod/u.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
   async install() { if (!this.installPrompt) { document.querySelector('#install-dialog').showModal(); return; } await this.installPrompt.prompt(); this.installPrompt = null; document.querySelector('#install-button').hidden = true; }
-  registerServiceWorker() { if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => this.announce('Offline installation could not be enabled.')); }
+  registerServiceWorker() {
+    if ('serviceWorker' in navigator && isSecureContext) {
+      /* A new version takes over while the page is open: reload onto it, but only from the home screen so a live pairing or transfer is never cut. Old and new builds cannot pair reliably. */
+      const had = Boolean(navigator.serviceWorker.controller); let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had || reloaded) return; const home = document.querySelector('#home-screen'); if (home && !home.hidden) { reloaded = true; location.reload(); } });
+    }
+    if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).catch(() => this.announce('Offline installation could not be enabled.')); }
   announce(message) { document.querySelector('#live-status').textContent = message; }
 }
 

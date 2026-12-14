@@ -1,4 +1,4 @@
-const CACHE = 'shareinsync-shell-v17';
+const CACHE = 'shareinsync-shell-v18';
 const SHELL = ['./', './index.html', './sw.js'];
 const EXTRAS = ['./manifest.webmanifest', './favicon.svg', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 
@@ -8,8 +8,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET' || new URL(event.request.url).origin !== self.location.origin) return;
   const url = new URL(event.request.url); const isShell = event.request.mode === 'navigate' || /\/(?:index\.html|sw\.js|manifest\.webmanifest|favicon\.svg|icon-192\.png|icon-512\.png|icon-maskable-512\.png|apple-touch-icon\.png)$/u.test(url.pathname);
   if (!isShell) return;
-  event.respondWith(caches.match(event.request).then((cached) => cached || fetch(event.request).then((response) => {
-    if (response.ok && event.request.mode === 'navigate') caches.open(CACHE).then((cache) => cache.put('./index.html', response.clone()));
-    return response;
-  }).catch(() => caches.match('./index.html'))));
+  /* Serve the saved copy for speed and offline use, and refresh it in the background so the next open is current. */
+  const refresh = fetch(event.request, { cache: 'no-store' }).then((response) => { if (response.ok && event.request.mode === 'navigate') caches.open(CACHE).then((cache) => cache.put('./index.html', response.clone())); return response; });
+  event.respondWith(caches.match(event.request).then((cached) => { if (cached) { event.waitUntil(refresh.catch(() => {})); return cached; } return refresh.catch(() => caches.match('./index.html')); }));
 });
