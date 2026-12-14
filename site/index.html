@@ -13149,7 +13149,7 @@ Object.assign(SIS, { qrMatrix, drawQr, QR_SIZE });
 
 {
 const SIS = globalThis.ShareInSync ||= {};
-const BUILD = '24';
+const BUILD = '25';
 const STUN_SERVERS = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 
 function emit(target, type, detail) { const event = new Event(type); event.detail = detail; target.dispatchEvent(event); }
@@ -13191,6 +13191,12 @@ class PeerSession extends EventTarget {
     channel.addEventListener('open', () => emit(this, 'state', this.state));
     channel.addEventListener('close', () => emit(this, 'state', this.state));
     channel.addEventListener('error', () => emit(this, 'error', { message: `${kind} channel failed` }));
+  }
+
+  /* For the connection details: what addresses each side offered. 'name' means the real address is hidden behind a .local name. */
+  candidateSummary() {
+    const kinds = (sdp) => { const out = []; for (const line of String(sdp || '').split(/\r?\n/u)) { const m = /^a=candidate:\S+ \d+ (\w+) \d+ (\S+) \d+ typ (\w+)/u.exec(line); if (m) out.push(`${m[3]}${m[2].endsWith('.local') ? '(name)' : ''}`); } return out.join(' ') || 'none'; };
+    return `Local addresses: ${kinds(this.pc?.localDescription?.sdp || this.localDescription?.sdp)}\nRemote addresses: ${kinds(this.pc?.remoteDescription?.sdp || this.remoteDescription?.sdp)}`;
   }
 
   /* Which path the connection took: 'lan' (same network), 'internet' (public address found via STUN), 'relay' or null. */
@@ -13843,9 +13849,12 @@ class PairingUI {
     } catch (error) { this.announce('Fast pairing unavailable; using offline QR'); this.peer.stun = false; try { await this.startOfflineSender(); } catch { this.showSignal('offer', description); } }
   }
   /* Phones hide their real local address behind a .local name unless camera permission is active while the offer is made. Ask first so the other phone can reach this one. */
-  async startOfflineSender() {
+  async startOfflineSender() { this.showSignal('offer', await this.withCamera(() => this.peer.createOffer())); }
+  /* Browsers hide a device's real local address unless camera access is active. Without it the other device cannot find us on the same Wi-Fi. Open the camera briefly while the connection details are gathered. */
+  async withCamera(task) {
+    if (this.stream) return task();
     let stream = null; try { stream = await navigator.mediaDevices?.getUserMedia?.({ video: true, audio: false }); } catch {}
-    try { this.showSignal('offer', await this.peer.createOffer()); } finally { for (const track of stream?.getTracks() || []) track.stop(); }
+    try { return await task(); } finally { for (const track of stream?.getTracks() || []) track.stop(); }
   }
   showCloudSession(id) {
     this.currentCode = `SISC|${id}`; this.frames = [this.currentCode]; this.frameIndex = 0; document.querySelector('#qr-placeholder').hidden = true; this.canvas.hidden = false; this.drawFrame();
@@ -13868,7 +13877,7 @@ class PairingUI {
     }, 250);
   }
   async acceptCloudOffer(encoded, id) {
-    SIS.assert(encoded, 'Fast pairing offer is not ready yet', 'SIGNALING_WAIT'); const offer = SIS.decodeSignal(encoded, 'offer'); await this.peer.acceptOffer(offer.description); const answer = await this.peer.createAnswer(); const encodedAnswer = SIS.encodeSignal('answer', answer); await SIS.publishCloudSignal(id, 'answer', encodedAnswer); this.saveCloudSession(id, { lastOffer: encoded, lastAnswer: encodedAnswer });
+    SIS.assert(encoded, 'Fast pairing offer is not ready yet', 'SIGNALING_WAIT'); const offer = SIS.decodeSignal(encoded, 'offer'); await this.peer.acceptOffer(offer.description); const answer = await this.withCamera(() => this.peer.createAnswer()); const encodedAnswer = SIS.encodeSignal('answer', answer); await SIS.publishCloudSignal(id, 'answer', encodedAnswer); this.saveCloudSession(id, { lastOffer: encoded, lastAnswer: encodedAnswer });
     this.stopCamera(); this.stage('link'); this.announce('Fast pairing complete; verify the code');
   }
   showSignal(kind, description) {
@@ -13907,7 +13916,7 @@ class PairingUI {
     const trimmed = String(code || '').trim(); const typed = /^[0-9a-fA-F]{10}$/u.test(trimmed) ? `SISC|${trimmed.toLowerCase()}` : trimmed;
     const cloud = /^SISC\|([A-Za-z0-9_-]{6,32})$/u.exec(typed); if (cloud) return this.acceptCloudOffer((await SIS.readCloudSignals(cloud[1])).offer, cloud[1]);
     const expected = this.role === 'sender' ? 'answer' : 'offer'; const signal = SIS.decodeSignal(code, expected);
-    if (this.role === 'receiver') { await this.peer.acceptOffer(signal.description); const answer = await this.peer.createAnswer(); this.showSignal('answer', answer); }
+    if (this.role === 'receiver') { await this.peer.acceptOffer(signal.description); const answer = await this.withCamera(() => this.peer.createAnswer()); this.showSignal('answer', answer); }
     else { await this.peer.acceptAnswer(signal.description); this.stopCamera(); this.stage('link'); }
     this.stopCamera(); this.announce(`${expected} accepted; connecting directly`);
   }
@@ -13982,7 +13991,7 @@ class PairingUI {
     document.querySelector('#pairing-title').textContent = { qr: 'Show this code', cam: 'Scan their code', link: 'Connecting', diag: 'Cannot connect', code: 'Check the code' }[name];
     if (name === 'qr') this.stopCamera(); if (name === 'cam' && !navigator.mediaDevices?.getUserMedia) this.noCamera(true); if (name === 'cam' && camera) this.startCamera();
   }
-  showVerification(code) { const confirm = document.querySelector('#confirm-verification'); confirm.disabled = false; confirm.textContent = 'Yes, same'; document.querySelector('#verification-code').textContent = code; this.stopCamera(); this.stage('code'); this.announce(`Verification code ${code}`); }
+  showVerification(code) { const confirm = document.querySelector('#confirm-verification'); confirm.disabled = false; confirm.textContent = 'Yes, same'; document.querySelector('#verification-code').textContent = code; this.stopCamera(); this.stage('code'); this.renderState(this.peer.state); this.announce(`Verification code ${code}`); }
   /* Find the public address of this device via STUN, or report that the lookup is blocked. */
   async probePublicIp() {
     try {
@@ -14005,7 +14014,7 @@ class PairingUI {
   renderState(state) {
     /* The receiver keeps showing its answer QR until the other device has scanned it. Once the channel is open, move on to the code check. */
     if (state.control === 'open' && this.peer.verificationCode && this.screen.dataset.stage !== 'code' && !this.screen.hidden) this.showVerification(this.peer.verificationCode);
-    if (state.connection === 'failed' && this.screen.dataset.stage === 'link') this.diagnose(); document.querySelector('#connection-details').textContent = `Connection: ${state.connection}\nICE: ${state.ice}\nControl channel: ${state.control}\nBulk channel: ${state.bulk}\nVerified: ${state.verified ? 'yes' : 'no'}\nVersion: ${SIS.BUILD}`; }
+    if (state.connection === 'failed' && this.screen.dataset.stage === 'link') this.diagnose(); document.querySelector('#connection-details').textContent = `Connection: ${state.connection}\nICE: ${state.ice}\nControl channel: ${state.control}\nBulk channel: ${state.bulk}\nVerified: ${state.verified ? 'yes' : 'no'}\nVersion: ${SIS.BUILD}\n${this.peer.candidateSummary()}`; }
   announce(message) { document.querySelector('#live-status').textContent = message; }
   error(message) { document.querySelector('#scan-progress').textContent = message; this.announce(`Pairing error: ${message}`); }
   cancel(reason) { this.close(); this.peer.close(); this.callbacks.cancel?.(reason); }
