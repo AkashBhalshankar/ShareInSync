@@ -13132,7 +13132,7 @@ Object.assign(SIS, { qrMatrix, drawQr, QR_SIZE });
 
 {
 const SIS = globalThis.ShareInSync ||= {};
-const BUILD = '21';
+const BUILD = '22';
 const STUN_SERVERS = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 
 function emit(target, type, detail) { const event = new Event(type); event.detail = detail; target.dispatchEvent(event); }
@@ -13357,7 +13357,18 @@ class Sha256 {
   hex() { return [...this.digest()].map((byte) => byte.toString(16).padStart(2, '0')).join(''); }
 }
 
-Object.assign(SIS, { Sha256 });
+/* Whole-file check built from one SHA-256 per chunk, then one SHA-256 over those digests. The browser's native SHA-256 does the heavy work (10 to 20 times faster than the script version, which capped transfers near 20 MB/s on a computer and far less on a phone). Both sides cut the file at the same chunk size, so the result matches. */
+async function sha256Bytes(bytes) {
+  if (globalThis.crypto?.subtle) { try { return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)); } catch {} }
+  return new Sha256().update(bytes).digest();
+}
+class ChunkHasher {
+  constructor() { this.parts = []; this.total = 0; }
+  async update(bytes) { this.parts.push(await sha256Bytes(bytes)); this.total += bytes.length; return this; }
+  async hex() { const joined = new Uint8Array(this.parts.length * 32); this.parts.forEach((part, index) => joined.set(part, index * 32)); return [...await sha256Bytes(joined)].map((byte) => byte.toString(16).padStart(2, '0')).join(''); }
+}
+
+Object.assign(SIS, { Sha256, ChunkHasher, sha256Bytes });
 
 }
 
@@ -13414,7 +13425,7 @@ Object.assign(SIS, { MEMORY_LIMIT, safeRelativePath, MemorySink, FileSink, creat
 {
 const SIS = globalThis.ShareInSync ||= {};
 const CHUNK_SIZE = 192 * 1024;
-const HIGH_WATER_MARK = 4 * CHUNK_SIZE;
+const HIGH_WATER_MARK = 12 * CHUNK_SIZE;
 
 function frameChunk(header, bytes) {
   const encoded = SIS.encoder.encode(SIS.canonicalJson(header));
@@ -13462,7 +13473,7 @@ class TransferManager extends EventTarget {
   async accept(id) {
     const item = this.incoming.get(id); SIS.assert(item?.status === 'offered', 'Transfer is not awaiting acceptance', 'BAD_STATE');
     const factory = this.destinations.get(id); SIS.assert(factory, 'Choose a destination first', 'NO_DESTINATION');
-    item.sink = await factory(item); item.hasher = new SIS.Sha256(); item.status = 'receiving'; item.started = performance.now();
+    item.sink = await factory(item); item.hasher = new SIS.ChunkHasher(); item.status = 'receiving'; item.started = performance.now();
     this.peer.sendControl({ type: 'file-accept', id, offset: item.received }); this.update(item);
   }
   reject(id) { const item = this.incoming.get(id); if (item) { item.status = 'rejected'; this.peer.sendControl({ type: 'file-reject', id }); this.update(item); } }
@@ -13483,17 +13494,17 @@ class TransferManager extends EventTarget {
     if (delay > 1) await new Promise((resolve) => setTimeout(resolve, delay));
   }
   async pump(item) {
-    const gen = item.gen = (item.gen || 0) + 1; item.status = 'sending'; item.started ||= performance.now(); const hasher = new SIS.Sha256(); const stale = () => item.gen !== gen || item.cancelled || item.paused;
+    const gen = item.gen = (item.gen || 0) + 1; item.status = 'sending'; item.started ||= performance.now(); const hasher = new SIS.ChunkHasher(); const stale = () => item.gen !== gen || item.cancelled || item.paused;
     try {
       let offset = item.acked;
-      if (offset > 0) for (let cursor = 0; cursor < offset; cursor += CHUNK_SIZE) hasher.update(new Uint8Array(await item.file.slice(cursor, Math.min(offset, cursor + CHUNK_SIZE)).arrayBuffer()));
+      if (offset > 0) for (let cursor = 0; cursor < offset; cursor += CHUNK_SIZE) await hasher.update(new Uint8Array(await item.file.slice(cursor, Math.min(offset, cursor + CHUNK_SIZE)).arrayBuffer()));
       while (offset < item.size && !stale()) {
         await this.waitForBuffer(); if (stale()) break;
-        const bytes = new Uint8Array(await item.file.slice(offset, Math.min(item.size, offset + CHUNK_SIZE)).arrayBuffer()); if (stale()) break; hasher.update(bytes);
+        const bytes = new Uint8Array(await item.file.slice(offset, Math.min(item.size, offset + CHUNK_SIZE)).arrayBuffer()); if (stale()) break; await hasher.update(bytes); if (stale()) break;
         await this.waitForRate(bytes.length); if (stale()) break;
         this.peer.sendBulk(frameChunk({ id: item.id, offset }, bytes)); offset += bytes.length; item.sent = offset; this.update(item);
       }
-      if (offset === item.size && item.gen === gen && !item.cancelled) { item.digest = hasher.hex(); item.status = 'verifying'; this.peer.sendControl({ type: 'file-complete', id: item.id, size: item.size, digest: item.digest }); this.update(item); }
+      if (offset === item.size && item.gen === gen && !item.cancelled) { item.digest = await hasher.hex(); item.status = 'verifying'; this.peer.sendControl({ type: 'file-complete', id: item.id, size: item.size, digest: item.digest }); this.update(item); }
     } catch (error) { if (item.gen === gen) { item.status = 'failed'; item.error = error.message; this.update(item); } }
   }
   /* Connection dropped: pause live transfers locally and remember they were not paused by the user. */
@@ -13520,7 +13531,7 @@ class TransferManager extends EventTarget {
       if (Number.isSafeInteger(header.offset) && header.offset > item.received) { this.requestResume(item); return; }
       SIS.assert(Number.isSafeInteger(header.offset) && header.offset === item.received, 'Unexpected file offset', 'BAD_OFFSET');
       SIS.assert(bytes.length > 0 && bytes.length <= 256 * 1024 && item.received + bytes.length <= item.size, 'Invalid chunk size', 'BAD_FRAME');
-      await item.sink.write(item.received, bytes); item.hasher.update(bytes); item.received += bytes.length; item.progressAt = performance.now();
+      await item.sink.write(item.received, bytes); await item.hasher.update(bytes); item.received += bytes.length; item.progressAt = performance.now();
       if (item.received === item.size || item.received - (item.lastAck || 0) >= 4 * CHUNK_SIZE) { item.lastAck = item.received; this.peer.sendControl({ type: 'file-ack', id: item.id, offset: item.received }); } this.update(item);
       if (item.pendingComplete && item.received === item.size) await this.finishIncoming(item);
     } catch (error) { this.notify('error', { message: error.message, code: error.code }); }
@@ -13564,7 +13575,7 @@ class TransferManager extends EventTarget {
   }
   async finishIncoming(item) {
     if (item.finishing) return; const expected = item.pendingComplete?.digest; SIS.assert(expected && item.received === item.size, 'File is not complete', 'BAD_STATE');
-    item.finishing = true; const digest = item.hasher.hex(); SIS.assert(digest === expected, 'SHA-256 integrity check failed', 'CHECKSUM_MISMATCH');
+    item.finishing = true; const digest = await item.hasher.hex(); SIS.assert(digest === expected, 'SHA-256 integrity check failed', 'CHECKSUM_MISMATCH');
     item.pendingComplete = null; item.verifiedDigest = digest; item.status = 'completed'; item.result = await item.sink.close(true); this.peer.sendControl({ type: 'file-verified', id: item.id, digest }); this.update(item);
   }
   update(item) {

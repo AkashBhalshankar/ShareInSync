@@ -1,4 +1,4 @@
-const CACHE = 'shareinsync-shell-v21';
+const CACHE = 'shareinsync-shell-v22';
 const SHELL = ['./', './index.html', './sw.js'];
 const EXTRAS = ['./manifest.webmanifest', './favicon.svg', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 
