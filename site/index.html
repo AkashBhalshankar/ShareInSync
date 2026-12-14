@@ -13149,7 +13149,7 @@ Object.assign(SIS, { qrMatrix, drawQr, QR_SIZE });
 
 {
 const SIS = globalThis.ShareInSync ||= {};
-const BUILD = '23';
+const BUILD = '24';
 const STUN_SERVERS = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 
 function emit(target, type, detail) { const event = new Event(type); event.detail = detail; target.dispatchEvent(event); }
@@ -14003,6 +14003,8 @@ class PairingUI {
     this.announce(result.advice.title);
   }
   renderState(state) {
+    /* The receiver keeps showing its answer QR until the other device has scanned it. Once the channel is open, move on to the code check. */
+    if (state.control === 'open' && this.peer.verificationCode && this.screen.dataset.stage !== 'code' && !this.screen.hidden) this.showVerification(this.peer.verificationCode);
     if (state.connection === 'failed' && this.screen.dataset.stage === 'link') this.diagnose(); document.querySelector('#connection-details').textContent = `Connection: ${state.connection}\nICE: ${state.ice}\nControl channel: ${state.control}\nBulk channel: ${state.bulk}\nVerified: ${state.verified ? 'yes' : 'no'}\nVersion: ${SIS.BUILD}`; }
   announce(message) { document.querySelector('#live-status').textContent = message; }
   error(message) { document.querySelector('#scan-progress').textContent = message; this.announce(`Pairing error: ${message}`); }
