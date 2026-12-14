@@ -13670,7 +13670,7 @@ class PairingUI {
     document.querySelector('#qr-image-input').addEventListener('change', (event) => this.scanImage(event.target.files?.[0]));
     document.querySelector('#paste-code').addEventListener('click', () => this.openPaste());
     document.querySelector('#use-pasted-code').addEventListener('click', (event) => { event.preventDefault(); this.usePasted(); });
-    document.querySelector('#confirm-verification').addEventListener('click', (event) => { const button = event.currentTarget; try { this.peer.confirmVerification(); button.disabled = true; button.textContent = 'Waiting for the other device…'; this.announce('Confirmed. Waiting for the other device.'); } catch (error) { button.disabled = false; this.error(error.message); } });
+    document.querySelector('#confirm-verification').addEventListener('click', (event) => { const button = event.currentTarget; try { this.peer.confirmVerification(); button.disabled = true; button.textContent = 'Waiting for the other device…'; this.announce('Confirmed. Waiting for the other device.'); clearTimeout(this.openTimer); this.openTimer = setTimeout(() => { if (this.peer.control?.readyState !== 'open' && this.screen.dataset.stage === 'code') { this.screen.dataset.stage = 'link'; this.diagnose(); } }, 12000); } catch (error) { button.disabled = false; this.error(error.message); } });
     document.querySelector('#reject-verification').addEventListener('click', () => this.cancel('Verification mismatch'));
     document.querySelector('#pairing-back').addEventListener('click', () => this.cancel('Pairing cancelled'));
     peer.addEventListener('verification', ({ detail }) => this.showVerification(detail.code));
@@ -13866,7 +13866,7 @@ class PairingUI {
   announce(message) { document.querySelector('#live-status').textContent = message; }
   error(message) { document.querySelector('#scan-progress').textContent = message; this.announce(`Pairing error: ${message}`); }
   cancel(reason) { this.close(); this.peer.close(); this.callbacks.cancel?.(reason); }
-  close() { clearTimeout(this.routeTimerA); clearTimeout(this.routeTimerB); clearTimeout(this.routeTimerC); this.diagnosing = false; clearInterval(this.frameTimer); clearInterval(this.cloudTimer); this.frameTimer = this.cloudTimer = null; this.stopCamera(); this.frames = []; this.currentCode = ''; document.querySelector('#pasted-code').value = ''; }
+  close() { clearTimeout(this.openTimer); clearTimeout(this.routeTimerA); clearTimeout(this.routeTimerB); clearTimeout(this.routeTimerC); this.diagnosing = false; clearInterval(this.frameTimer); clearInterval(this.cloudTimer); this.frameTimer = this.cloudTimer = null; this.stopCamera(); this.frames = []; this.currentCode = ''; document.querySelector('#pasted-code').value = ''; }
 }
 
 Object.assign(SIS, { PairingUI });
