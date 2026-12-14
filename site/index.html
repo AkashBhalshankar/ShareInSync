@@ -13132,7 +13132,7 @@ Object.assign(SIS, { qrMatrix, drawQr, QR_SIZE });
 
 {
 const SIS = globalThis.ShareInSync ||= {};
-const BUILD = '20';
+const BUILD = '21';
 const STUN_SERVERS = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 
 function emit(target, type, detail) { const event = new Event(type); event.detail = detail; target.dispatchEvent(event); }
@@ -13436,6 +13436,7 @@ class TransferManager extends EventTarget {
     super(); this.peer = peer; this.outgoing = new Map(); this.incoming = new Map(); this.destinations = new Map(); this.maxBytesPerSecond = Infinity; this.lastSendAt = 0;
     peer.addEventListener('control', ({ detail }) => this.onControl(detail));
     peer.addEventListener('bulk', ({ detail }) => this.onBulk(detail));
+    this.watchTimer = setInterval(() => this.watchdog(), 2000); this.watchTimer.unref?.();
   }
   notify(type, detail) { SIS.dispatchDetail(this, type, detail); }
   addFiles(files) {
@@ -13516,12 +13517,27 @@ class TransferManager extends EventTarget {
       if (item && (item.paused || ['paused', 'completed'].includes(item.status))) return;
       SIS.assert(item?.status === 'receiving', 'Unexpected file chunk', 'BAD_STATE');
       if (Number.isSafeInteger(header.offset) && header.offset < item.received) return;
+      if (Number.isSafeInteger(header.offset) && header.offset > item.received) { this.requestResume(item); return; }
       SIS.assert(Number.isSafeInteger(header.offset) && header.offset === item.received, 'Unexpected file offset', 'BAD_OFFSET');
       SIS.assert(bytes.length > 0 && bytes.length <= 256 * 1024 && item.received + bytes.length <= item.size, 'Invalid chunk size', 'BAD_FRAME');
-      await item.sink.write(item.received, bytes); item.hasher.update(bytes); item.received += bytes.length;
+      await item.sink.write(item.received, bytes); item.hasher.update(bytes); item.received += bytes.length; item.progressAt = performance.now();
       if (item.received === item.size || item.received - (item.lastAck || 0) >= 4 * CHUNK_SIZE) { item.lastAck = item.received; this.peer.sendControl({ type: 'file-ack', id: item.id, offset: item.received }); } this.update(item);
       if (item.pendingComplete && item.received === item.size) await this.finishIncoming(item);
     } catch (error) { this.notify('error', { message: error.message, code: error.code }); }
+  }
+  /* Ask the sender to continue from the last byte we hold. Used when chunks went missing. */
+  requestResume(item) { const now = performance.now(); if (now - (item.resumeAskedAt || 0) < 3000) return; item.resumeAskedAt = now; try { this.peer.sendControl({ type: 'file-resume', id: item.id, offset: item.received }); } catch {} }
+  /* Self-healing: a receiver whose data stopped flowing asks again, and a sender still waiting for the final check asks the receiver where it is. */
+  watchdog() {
+    const now = performance.now();
+    for (const item of this.incoming.values()) {
+      if (item.status !== 'receiving' || item.paused) continue; item.progressAt ||= now;
+      if (now - item.progressAt > (this.stallMs ?? 6000)) { item.progressAt = now; this.requestResume(item); }
+    }
+    for (const item of this.outgoing.values()) {
+      if (item.status !== 'verifying') { item.verifyingSince = 0; continue; } item.verifyingSince ||= now;
+      if (now - item.verifyingSince > (this.syncMs ?? 8000)) { item.verifyingSince = now; try { this.peer.sendControl({ type: 'file-sync', id: item.id }); } catch {} }
+    }
   }
   async onControl(message) {
     try {
@@ -13537,7 +13553,7 @@ class TransferManager extends EventTarget {
       else if (message.type === 'file-ack') { SIS.assert(outgoing && Number.isSafeInteger(message.offset) && message.offset >= outgoing.acked && message.offset <= outgoing.size, 'Invalid acknowledgement', 'BAD_OFFSET'); outgoing.acked = message.offset; this.update(outgoing); }
       else if (message.type === 'file-pause') { const item = outgoing || incoming; SIS.assert(item, 'Unknown transfer', 'NOT_FOUND'); item.paused = true; item.status = 'paused'; this.update(item); }
       else if (message.type === 'file-resume') { const item = outgoing || incoming; SIS.assert(item, 'Unknown transfer', 'NOT_FOUND'); if (outgoing && (outgoing.status === 'completed' || (outgoing.status === 'verifying' && message.offset >= outgoing.size))) return; item.paused = false; item.status = outgoing ? 'sending' : 'receiving'; this.update(item); if (outgoing) { SIS.assert(Number.isSafeInteger(message.offset) && message.offset >= 0 && message.offset <= outgoing.size && message.offset <= outgoing.sent, 'Invalid resume offset', 'BAD_OFFSET'); outgoing.acked = outgoing.sent = message.offset; this.pump(outgoing); } }
-      else if (message.type === 'file-sync') { SIS.assert(incoming, 'Unknown transfer', 'NOT_FOUND'); if (['receiving', 'paused'].includes(incoming.status) && !(incoming.paused && !incoming.autoPaused)) { incoming.autoPaused = false; incoming.paused = false; incoming.status = 'receiving'; this.peer.sendControl({ type: 'file-resume', id, offset: incoming.received }); this.update(incoming); } }
+      else if (message.type === 'file-sync') { SIS.assert(incoming, 'Unknown transfer', 'NOT_FOUND'); if (incoming.status === 'completed' && incoming.verifiedDigest) { this.peer.sendControl({ type: 'file-verified', id, digest: incoming.verifiedDigest }); return; } if (['receiving', 'paused'].includes(incoming.status) && !(incoming.paused && !incoming.autoPaused)) { incoming.autoPaused = false; incoming.paused = false; incoming.status = 'receiving'; this.peer.sendControl({ type: 'file-resume', id, offset: incoming.received }); this.update(incoming); } }
       else if (message.type === 'file-cancel') await this.cancel(id, false);
       else if (message.type === 'file-complete') {
         SIS.assert(incoming && message.size === incoming.size && /^[0-9a-f]{64}$/u.test(message.digest), 'Invalid completion record', 'BAD_SCHEMA');
@@ -13549,14 +13565,14 @@ class TransferManager extends EventTarget {
   async finishIncoming(item) {
     if (item.finishing) return; const expected = item.pendingComplete?.digest; SIS.assert(expected && item.received === item.size, 'File is not complete', 'BAD_STATE');
     item.finishing = true; const digest = item.hasher.hex(); SIS.assert(digest === expected, 'SHA-256 integrity check failed', 'CHECKSUM_MISMATCH');
-    item.pendingComplete = null; item.status = 'completed'; item.result = await item.sink.close(true); this.peer.sendControl({ type: 'file-verified', id: item.id, digest }); this.update(item);
+    item.pendingComplete = null; item.verifiedDigest = digest; item.status = 'completed'; item.result = await item.sink.close(true); this.peer.sendControl({ type: 'file-verified', id: item.id, digest }); this.update(item);
   }
   update(item) {
     const done = item.received ?? item.acked ?? item.sent ?? 0; const elapsed = Math.max(0.001, (performance.now() - (item.started || performance.now())) / 1000);
     item.speed = done / elapsed; item.eta = item.speed > 0 ? (item.size - done) / item.speed : null;
     this.notify('progress', { ...item, file: undefined, sink: undefined, hasher: undefined });
   }
-  async close() { for (const item of this.incoming.values()) if (item.sink && item.status !== 'completed') await item.sink.close(false).catch(() => {}); this.outgoing.clear(); this.incoming.clear(); this.destinations.clear(); }
+  async close() { clearInterval(this.watchTimer); for (const item of this.incoming.values()) if (item.sink && item.status !== 'completed') await item.sink.close(false).catch(() => {}); this.outgoing.clear(); this.incoming.clear(); this.destinations.clear(); }
 }
 
 Object.assign(SIS, { CHUNK_SIZE, HIGH_WATER_MARK, frameChunk, unframeChunk, TransferManager });
