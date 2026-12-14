@@ -13185,12 +13185,15 @@ class PeerSession extends EventTarget {
     } catch { return null; }
   }
 
-  async waitForIce(timeout = this.stun ? 3000 : 8000) {
+  /* With STUN, stop as soon as a public (srflx) address is in the description, or after 6 s. A phone on a slow mobile network needs longer than 3 s to get one, and an answer without it can never connect across networks. */
+  async waitForIce(timeout = this.stun ? 6000 : 8000) {
     if (this.pc.iceGatheringState === 'complete') return;
     await new Promise((resolve) => {
-      const timer = setTimeout(resolve, timeout);
-      const changed = () => { if (this.pc?.iceGatheringState === 'complete') { clearTimeout(timer); this.pc.removeEventListener('icegatheringstatechange', changed); resolve(); } };
-      this.pc.addEventListener('icegatheringstatechange', changed);
+      let settle = null; const done = () => { clearTimeout(timer); clearTimeout(settle); this.pc?.removeEventListener('icegatheringstatechange', changed); this.pc?.removeEventListener('icecandidate', found); resolve(); };
+      const timer = setTimeout(done, timeout);
+      const changed = () => { if (this.pc?.iceGatheringState === 'complete') done(); };
+      const found = ({ candidate }) => { if (this.stun && candidate && /typ srflx/u.test(candidate.candidate) && !settle) settle = setTimeout(done, 400); };
+      this.pc.addEventListener('icegatheringstatechange', changed); this.pc.addEventListener('icecandidate', found);
     });
   }
 
