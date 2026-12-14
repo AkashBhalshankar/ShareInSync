@@ -13783,9 +13783,14 @@ class PairingUI {
     }
   }
   async startCamera() {
-    if (this.stream) return; const startButton = document.querySelector('#start-camera'); startButton.hidden = true;
+    if (this.stream || this.cameraStarting) return; this.cameraStarting = true; const ticket = this.cameraTicket = (this.cameraTicket || 0) + 1; const startButton = document.querySelector('#start-camera'); startButton.hidden = true;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false });
+      /* Try the nice constraints first, then plain ones: some phones reject the size hints, and a busy camera sometimes frees up on a second try. */
+      const attempts = [{ facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 1280 } }, { facingMode: 'environment' }, true]; let stream = null; let failure = null;
+      for (const video of attempts) { try { stream = await navigator.mediaDevices.getUserMedia({ video, audio: false }); break; } catch (error) { failure = error; if (error.name === 'NotAllowedError' || error.name === 'SecurityError') break; await new Promise((resolve) => setTimeout(resolve, 250)); } }
+      if (!stream) throw failure || new Error('No camera');
+      if (ticket !== this.cameraTicket) { for (const track of stream.getTracks()) track.stop(); return; }
+      this.stream = stream;
       this.video.srcObject = this.stream; this.video.hidden = false; this.screen.classList.add('scanning'); await this.video.play();
       const detector = 'BarcodeDetector' in globalThis ? new BarcodeDetector({ formats: ['qr_code'] }) : null;
       const scan = async () => {
@@ -13802,7 +13807,8 @@ class PairingUI {
         } catch {}
         this.scanTimer = requestAnimationFrame(scan);
       }; scan(); this.noCamera(false); this.announce('Camera started');
-    } catch (error) { startButton.hidden = false; this.noCamera(true); this.error(error.name === 'NotAllowedError' ? 'Camera permission was denied. Use Paste code instead.' : `Camera could not start: ${error.message}`); }
+    } catch (error) { startButton.hidden = false; this.noCamera(true); this.error(error.name === 'NotAllowedError' ? 'Camera permission was denied. Allow it in the browser address bar, or use Paste code.' : error.name === 'NotReadableError' ? 'Camera is busy. Close other apps or tabs using it, then tap Start camera.' : error.name === 'NotFoundError' ? 'No camera found. Use Paste code instead.' : `Camera could not start: ${error.message}`); }
+    finally { this.cameraStarting = false; }
   }
   async scanImage(file) {
     if (!file) return;
@@ -13813,8 +13819,10 @@ class PairingUI {
     } catch (error) { this.error(error.message); }
     finally { document.querySelector('#qr-image-input').value = ''; }
   }
-  stopCamera() { if (this.scanTimer) cancelAnimationFrame(this.scanTimer); this.scanTimer = null; for (const track of this.stream?.getTracks() || []) track.stop(); this.stream = null; this.video.srcObject = null; this.video.hidden = true; this.screen.classList.remove('scanning'); }
+  stopCamera() { this.cameraTicket = (this.cameraTicket || 0) + 1; if (this.scanTimer) cancelAnimationFrame(this.scanTimer); this.scanTimer = null; for (const track of this.stream?.getTracks() || []) track.stop(); this.stream = null; this.video.srcObject = null; this.video.hidden = true; this.screen.classList.remove('scanning'); }
   stage(name, { camera = true, text = 'Connecting' } = {}) {
+    /* The verification code is derived while the answer is being applied, before the caller asks for the 'connecting' view. Never let that late call cover the code. */
+    if ((name === 'link' || name === 'diag') && this.screen.dataset.stage === 'code') return;
     const show = (selector, on) => { document.querySelector(selector).hidden = !on; };
     if (name !== 'qr' && name !== 'cam') document.querySelector('#offline-tip').hidden = true;
     show('.qr-panel', name === 'qr'); show('.scan-panel', name === 'cam'); show('#connecting-card', name === 'link'); show('#diagnose-card', name === 'diag'); show('#verification-card', name === 'code');
