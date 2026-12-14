@@ -217,6 +217,19 @@
 .who{flex-wrap:nowrap;min-width:0}.who .status-dot{flex:none}.who>div{min-width:0}
 .conn-banner>span:not(.spin):not(.conn-actions){flex:1 1 0;min-width:0}
 .status-bar>div.who{flex-direction:row;align-items:center;gap:10px}
+
+.toast.say{display:block;padding:10px 14px;border-radius:999px;width:fit-content;max-width:100%;justify-self:end;font-size:.9rem;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.28)}
+.toast.say:before{content:"\2713";margin-right:8px;color:#30be77;font-weight:800}.toast.say.bad:before{content:"!";color:var(--danger)}
+/* Edge swipe back indicator */
+.swipe-hint{position:fixed;left:0;top:50%;z-index:70;width:44px;height:44px;margin-top:-22px;border-radius:50%;background:var(--primary);color:#fff;display:grid;place-items:center;font-size:1.3rem;font-weight:800;box-shadow:0 8px 24px rgba(0,0,0,.35);transform:translateX(-60px);opacity:0;pointer-events:none}
+.swipe-hint.on{opacity:1}
+.app-version{margin:18px auto 0;text-align:center;color:var(--muted);font-size:.75rem}
+
+.trust-note{max-width:620px;margin:8px auto 0;text-align:center;color:var(--muted);font-size:.78rem}
+.text-list{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px;max-height:180px;overflow:auto}.text-list:empty{display:none}
+.text-item{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2)}.text-item.out{margin-left:24px}.text-item.in{margin-right:24px}
+.text-body{flex:1;min-width:0;overflow-wrap:anywhere;font-size:.9rem}.text-body a{color:var(--primary);text-decoration:underline}
+.text-form{display:flex;gap:8px;margin:10px 0}.text-form input{flex:1;min-width:0;border:1px solid var(--line);border-radius:12px;padding:.6rem .8rem;background:var(--surface-2);color:var(--text);font:inherit}
 </style>
 </head>
 <body>
@@ -246,6 +259,8 @@
         </div>
         <ol class="how"><li><span class="num">1</span><strong>Pick</strong>Files or code</li><li><span class="num">2</span><strong>Connect</strong>Scan a QR code or enter a room ID</li><li><span class="num">3</span><strong>Share</strong>Straight to their device</li></ol>
         <div class="trust-row"><span>Files go device to device</span><span>Code rooms expire in 24 h</span><span>Works offline</span></div>
+        <p class="trust-note">Connecting across different networks asks a public STUN server (Google or Cloudflare) for your public IP address. Files never pass through any server. Same-network and offline pairing contact none.</p>
+        <p id="app-version" class="app-version"></p>
       </section>
 
       <section id="pairing-screen" class="screen pairing" aria-labelledby="pairing-title" hidden>
@@ -283,6 +298,8 @@
             <div class="panel-heading"><div><p class="panel-kicker">Direct transfer</p><h2 id="files-title" data-i18n="files">Files</h2></div><div class="button-row"><output id="overall-progress">Nothing queued</output></div></div>
             <div id="offer-banner" class="offer-banner" hidden></div>
             <ul id="transfer-list" class="transfer-list feed"><li class="empty-state">Your transfer queue is empty.</li></ul>
+            <ul id="text-list" class="text-list" aria-live="polite"></ul>
+            <form id="text-form" class="text-form" autocomplete="off"><input id="text-input" type="text" maxlength="4000" placeholder="Send a message or link" aria-label="Message or link"><button id="text-send" class="button secondary small" type="submit">Send</button></form>
             <div id="send-tools" class="send-tools composer"><input id="file-input" type="file" multiple hidden><input id="folder-input" type="file" webkitdirectory multiple hidden><div id="drop-zone" class="drop-zone" tabindex="0"><svg class="ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg><strong>Drop files here</strong><span>or click to choose</span></div><div class="button-row"><button id="pick-files" class="button primary" type="button">Add files</button><button id="pick-folder" class="button secondary" type="button">Add folder</button><button id="discard-selection" class="button ghost" type="button" hidden>Discard selection</button></div></div>
             <details class="more"><summary>Options</summary><div class="compact-settings"><label>Speed <select id="bandwidth-limit"><option value="0">Unlimited</option><option value="5">5 Mbps</option><option value="10">10 Mbps</option><option value="25">25 Mbps</option><option value="50">50 Mbps</option></select></label><label><input id="zip-folder" type="checkbox" checked> Send folder as one ZIP</label></div><div id="receive-tools" class="receive-tools" hidden><div class="compact-settings"><button id="choose-receive-folder" class="button secondary small" type="button">Choose receive folder</button><label>Auto-accept <select id="auto-accept-limit"><option value="0">Off</option><option value="10">≤10 MiB</option><option value="50">≤50 MiB</option><option value="100">≤100 MiB</option></select></label></div><div id="memory-warning" class="notice subtle"></div></div></details>
           </section>
@@ -325,7 +342,7 @@
   </div>
 
   <dialog id="install-dialog"><form method="dialog"><h2>Install ShareInSync</h2><p>On iPhone or iPad: tap the Share button in Safari, then choose <strong>Add to Home Screen</strong>. It opens full screen and loads offline.</p><div class="button-row"><button value="close" class="button primary">Got it</button></div></form></dialog>
-  <dialog id="paste-dialog"><form method="dialog"><h2>Paste pairing code</h2><p>The code stays in this tab and is cleared after use.</p><textarea id="pasted-code" rows="7" autocomplete="off" spellcheck="false"></textarea><div id="paste-error" class="error" role="alert"></div><div class="button-row"><button id="paste-from-clipboard" class="button secondary small" type="button">Paste from clipboard</button></div><div class="button-row"><button value="cancel" class="button secondary">Cancel</button><button id="use-pasted-code" value="default" class="button primary">Use code</button></div></form></dialog>
+  <dialog id="paste-dialog"><form method="dialog"><h2>Paste pairing code</h2><p>Paste the long code, or type the 10-character session code shown under the QR. It stays in this tab and is cleared after use.</p><textarea id="pasted-code" rows="7" autocomplete="off" spellcheck="false"></textarea><div id="paste-error" class="error" role="alert"></div><div class="button-row"><button id="paste-from-clipboard" class="button secondary small" type="button">Paste from clipboard</button></div><div class="button-row"><button value="cancel" class="button secondary">Cancel</button><button id="use-pasted-code" value="default" class="button primary">Use code</button></div></form></dialog>
   <dialog id="confirm-dialog"><form method="dialog"><h2>Clear the shared pad?</h2><p>This clears it for both peers and cannot be undone.</p><div class="button-row"><button value="cancel" class="button secondary">Keep it</button><button value="confirm" class="button danger">Clear for both</button></div></form></dialog>
   <script type="module">/* pako (MIT/Zlib), qrcode-generator (MIT), jsQR (Apache-2.0), fflate (MIT) */
 {
@@ -13132,7 +13149,7 @@ Object.assign(SIS, { qrMatrix, drawQr, QR_SIZE });
 
 {
 const SIS = globalThis.ShareInSync ||= {};
-const BUILD = '22';
+const BUILD = '23';
 const STUN_SERVERS = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 
 function emit(target, type, detail) { const event = new Event(type); event.detail = detail; target.dispatchEvent(event); }
@@ -13551,6 +13568,7 @@ class TransferManager extends EventTarget {
     }
   }
   async onControl(message) {
+    if (message?.type === 'text') return;
     try {
       const id = message.id; SIS.assert(typeof id === 'string' && /^[A-Za-z0-9_-]{6,20}$/u.test(id), 'Invalid transfer id', 'BAD_SCHEMA');
       if (message.type === 'file-offer') {
@@ -13681,7 +13699,48 @@ class Notifier {
     } catch {}
   }
 }
-Object.assign(SIS, { Notifier });
+/* Short confirmation for a click, copy or other action. One at a time, gone after about two seconds. */
+function say(text, tone = 'ok') {
+  const host = document.querySelector('#toast-host'); if (!host || !text) return;
+  host.querySelector('.toast.say')?.remove();
+  const toast = document.createElement('div'); toast.className = `toast say ${tone}`; toast.setAttribute('role', 'status'); toast.textContent = text; host.append(toast);
+  setTimeout(() => toast.remove(), tone === 'bad' ? 3500 : 2000);
+}
+Object.assign(SIS, { Notifier, say });
+
+}
+
+{
+const SIS = globalThis.ShareInSync ||= {};
+
+/* Quick text or link sent straight to the other device. Shown under the files, newest last. */
+class TextShare {
+  constructor(peer) {
+    this.peer = peer; this.list = document.querySelector('#text-list'); this.form = document.querySelector('#text-form'); this.input = document.querySelector('#text-input');
+    this.onControl = ({ detail }) => { if (detail?.type === 'text') this.receive(detail.text); };
+    this.onSubmit = (event) => { event.preventDefault(); this.send(this.input.value); };
+    peer.addEventListener('control', this.onControl); this.form.addEventListener('submit', this.onSubmit); this.list.replaceChildren();
+  }
+  send(value) {
+    const text = String(value || '').trim(); if (!text) return;
+    try { this.peer.sendControl({ type: 'text', text: text.slice(0, 4000) }); this.add(text.slice(0, 4000), true); this.input.value = ''; SIS.say('Sent'); }
+    catch (error) { SIS.say(error.message || 'Could not send', 'bad'); }
+  }
+  receive(value) { if (typeof value !== 'string' || !value.length) return; const text = value.slice(0, 4000); this.add(text, false); SIS.say('Message received'); }
+  /* Only plain http(s) links become links; everything else stays text. */
+  link(text) { try { const url = new URL(text); return /^https?:$/u.test(url.protocol) ? url.href : null; } catch { return null; } }
+  add(text, mine) {
+    const item = document.createElement('li'); item.className = `text-item ${mine ? 'out' : 'in'}`;
+    const body = document.createElement('span'); body.className = 'text-body'; const href = this.link(text);
+    if (href) { const anchor = document.createElement('a'); anchor.href = href; anchor.target = '_blank'; anchor.rel = 'noopener noreferrer'; anchor.textContent = text; body.append(anchor); } else body.textContent = text;
+    const copy = document.createElement('button'); copy.type = 'button'; copy.className = 'button ghost small'; copy.textContent = 'Copy';
+    copy.onclick = async () => { try { await navigator.clipboard.writeText(text); SIS.say('Copied to clipboard'); } catch { SIS.say('Clipboard access was blocked', 'bad'); } };
+    item.append(body, copy); this.list.append(item); while (this.list.children.length > 20) this.list.firstElementChild.remove(); item.scrollIntoView?.({ block: 'nearest' });
+  }
+  close() { this.peer.removeEventListener('control', this.onControl); this.form.removeEventListener('submit', this.onSubmit); this.list.replaceChildren(); }
+}
+
+Object.assign(SIS, { TextShare });
 
 }
 
@@ -13790,7 +13849,7 @@ class PairingUI {
   }
   showCloudSession(id) {
     this.currentCode = `SISC|${id}`; this.frames = [this.currentCode]; this.frameIndex = 0; document.querySelector('#qr-placeholder').hidden = true; this.canvas.hidden = false; this.drawFrame();
-    document.querySelector('#offline-tip').hidden = true; document.querySelector('#frame-progress').textContent = `Fast QR · session ${id.toUpperCase()}`; this.stage('qr'); this.announce('Fast pairing QR ready');
+    document.querySelector('#offline-tip').hidden = true; document.querySelector('#frame-progress').textContent = `Fast QR · or type code ${id.toUpperCase()}`; this.stage('qr'); this.announce('Fast pairing QR ready');
   }
   pollCloudAnswer() {
     clearInterval(this.cloudTimer); this.cloudTimer = setInterval(async () => {
@@ -13823,7 +13882,7 @@ class PairingUI {
   }
   async copyCode() {
     if (!this.currentCode) return this.error('The pairing code is not ready yet.');
-    try { await navigator.clipboard.writeText(this.currentCode); this.announce('Pairing text code copied'); }
+    try { await navigator.clipboard.writeText(this.currentCode); this.announce('Pairing text code copied'); SIS.say('Code copied'); }
     catch { this.error('Clipboard access was blocked. Use the paste-code dialog on the other device.'); }
   }
   async shareCode() {
@@ -13835,17 +13894,18 @@ class PairingUI {
     if (!this.currentCode || this.canvas.hidden) return this.error('The QR code is not ready yet.');
     try {
       const blob = await new Promise((resolve, reject) => this.canvas.toBlob((value) => value ? resolve(value) : reject(new Error('QR image could not be created')), 'image/png'));
-      const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href = url; anchor.download = `shareinsync-${this.role === 'sender' ? 'offer' : 'answer'}.png`; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); this.announce('QR image downloaded');
+      const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href = url; anchor.download = `shareinsync-${this.role === 'sender' ? 'offer' : 'answer'}.png`; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); this.announce('QR image downloaded'); SIS.say('QR image saved');
     } catch (error) { this.error(error.message); }
   }
   openPaste() { const dialog = document.querySelector('#paste-dialog'); document.querySelector('#pasted-code').value = ''; document.querySelector('#paste-error').textContent = ''; dialog.showModal(); setTimeout(() => document.querySelector('#pasted-code').focus(), 0); }
   async usePasted() {
     const value = document.querySelector('#pasted-code').value.trim();
-    try { await this.consumeCode(value); document.querySelector('#pasted-code').value = ''; document.querySelector('#paste-dialog').close(); }
+    try { await this.consumeCode(value); document.querySelector('#pasted-code').value = ''; document.querySelector('#paste-dialog').close(); SIS.say('Code accepted'); }
     catch (error) { document.querySelector('#paste-error').textContent = error.message; }
   }
   async consumeCode(code) {
-    const cloud = /^SISC\|([A-Za-z0-9_-]{6,32})$/u.exec(String(code || '').trim()); if (cloud) return this.acceptCloudOffer((await SIS.readCloudSignals(cloud[1])).offer, cloud[1]);
+    const trimmed = String(code || '').trim(); const typed = /^[0-9a-fA-F]{10}$/u.test(trimmed) ? `SISC|${trimmed.toLowerCase()}` : trimmed;
+    const cloud = /^SISC\|([A-Za-z0-9_-]{6,32})$/u.exec(typed); if (cloud) return this.acceptCloudOffer((await SIS.readCloudSignals(cloud[1])).offer, cloud[1]);
     const expected = this.role === 'sender' ? 'answer' : 'offer'; const signal = SIS.decodeSignal(code, expected);
     if (this.role === 'receiver') { await this.peer.acceptOffer(signal.description); const answer = await this.peer.createAnswer(); this.showSignal('answer', answer); }
     else { await this.peer.acceptAnswer(signal.description); this.stopCamera(); this.stage('link'); }
@@ -13943,7 +14003,7 @@ class PairingUI {
     this.announce(result.advice.title);
   }
   renderState(state) {
-    if (state.connection === 'failed' && this.screen.dataset.stage === 'link') this.diagnose(); document.querySelector('#connection-details').textContent = `Connection: ${state.connection}\nICE: ${state.ice}\nControl channel: ${state.control}\nBulk channel: ${state.bulk}\nVerified: ${state.verified ? 'yes' : 'no'}`; }
+    if (state.connection === 'failed' && this.screen.dataset.stage === 'link') this.diagnose(); document.querySelector('#connection-details').textContent = `Connection: ${state.connection}\nICE: ${state.ice}\nControl channel: ${state.control}\nBulk channel: ${state.bulk}\nVerified: ${state.verified ? 'yes' : 'no'}\nVersion: ${SIS.BUILD}`; }
   announce(message) { document.querySelector('#live-status').textContent = message; }
   error(message) { document.querySelector('#scan-progress').textContent = message; this.announce(`Pairing error: ${message}`); }
   cancel(reason) { this.close(); this.peer.close(); this.callbacks.cancel?.(reason); }
@@ -13986,9 +14046,9 @@ class TransferUI {
     manager.addEventListener('progress', ({ detail }) => { const prior = this.items.get(detail.id) || {}; this.items.set(detail.id, { ...prior, ...detail }); if (detail.result?.blob) this.download(detail.result); this.render(); });
     manager.addEventListener('error', ({ detail }) => this.announce(`Transfer error: ${detail.message}`));
   }
-  add(files) { if (files?.length) { this.manager.addFiles(files); this.selectionAdded(); } document.querySelector('#file-input').value = ''; }
+  add(files) { if (files?.length) { this.manager.addFiles(files); this.selectionAdded(); SIS.say(files.length === 1 ? 'File added' : `${files.length} files added`); } document.querySelector('#file-input').value = ''; }
   selectionAdded() { const drop = document.querySelector('#drop-zone'); drop.classList.remove('added'); requestAnimationFrame(() => drop.classList.add('added')); setTimeout(() => drop.classList.remove('added'), 650); }
-  discardAll() { for (const [id, item] of [...this.manager.outgoing]) if (item.status === 'queued') this.manager.remove(id); this.items.clear(); document.querySelector('#file-input').value = ''; document.querySelector('#folder-input').value = ''; this.render(); this.announce('Selection discarded'); }
+  discardAll() { SIS.say('Selection cleared'); for (const [id, item] of [...this.manager.outgoing]) if (item.status === 'queued') this.manager.remove(id); this.items.clear(); document.querySelector('#file-input').value = ''; document.querySelector('#folder-input').value = ''; this.render(); this.announce('Selection discarded'); }
   async addFolder(files) {
     if (!files?.length) return;
     if (!document.querySelector('#zip-folder').checked) { this.add(files); document.querySelector('#folder-input').value = ''; return; }
@@ -14014,17 +14074,17 @@ class TransferUI {
   async action(event) {
     const button = event.target.closest('button[data-action]'); if (!button) return; const { id, action } = button.dataset;
     try {
-      if (action === 'accept-all') { for (const item of [...this.items.values()].filter((entry) => entry.status === 'offered')) await this.prepareAccept(item.id); return; }
-      if (action === 'reject-all') { for (const item of [...this.items.values()].filter((entry) => entry.status === 'offered')) this.manager.reject(item.id); return; }
-      if (action === 'send') this.manager.offer(id);
-      else if (action === 'remove') this.manager.remove(id);
-      else if (action === 'pause') this.manager.pause(id);
-      else if (action === 'resume') this.manager.resume(id);
-      else if (action === 'cancel') await this.manager.cancel(id);
+      if (action === 'accept-all') { for (const item of [...this.items.values()].filter((entry) => entry.status === 'offered')) await this.prepareAccept(item.id); SIS.say('Accepted all'); return; }
+      if (action === 'reject-all') { for (const item of [...this.items.values()].filter((entry) => entry.status === 'offered')) this.manager.reject(item.id); SIS.say('Declined all'); return; }
+      if (action === 'send') { this.manager.offer(id); SIS.say('Sent. Waiting for the other device'); }
+      else if (action === 'remove') { this.manager.remove(id); SIS.say('Removed'); }
+      else if (action === 'pause') { this.manager.pause(id); SIS.say('Paused'); }
+      else if (action === 'resume') { this.manager.resume(id); SIS.say('Resumed'); }
+      else if (action === 'cancel') { await this.manager.cancel(id); SIS.say('Cancelled'); }
       else if (action === 'up') this.manager.move(id, -1);
       else if (action === 'down') this.manager.move(id, 1);
-      else if (action === 'reject') this.manager.reject(id);
-      else if (action === 'accept') await this.prepareAccept(id);
+      else if (action === 'reject') { this.manager.reject(id); SIS.say('Declined'); }
+      else if (action === 'accept') { await this.prepareAccept(id); SIS.say('Accepted. Receiving'); }
     } catch (error) { this.announce(error.message); }
   }
   async prepareAccept(id) {
@@ -14118,7 +14178,7 @@ class PadUI {
     this.timer = setTimeout(() => { this.pad.localEdit(this.editor.value, { start: this.editor.selectionStart, end: this.editor.selectionEnd }); document.querySelector('#pad-status').textContent = 'Synced directly'; }, 80);
   }
   renderHighlight() { this.highlight.innerHTML = `${SIS.highlight(this.editor.value, this.language.value)}\n`; this.lines.textContent = Array.from({ length: Math.max(1, this.editor.value.split('\n').length) }, (_, index) => index + 1).join('\n'); this.lines.scrollTop = this.editor.scrollTop; }
-  async copy() { try { await navigator.clipboard.writeText(this.editor.value); document.querySelector('#pad-status').textContent = 'Pad copied'; } catch { document.querySelector('#pad-status').textContent = 'Clipboard permission was blocked'; } }
+  async copy() { try { await navigator.clipboard.writeText(this.editor.value); document.querySelector('#pad-status').textContent = 'Pad copied'; SIS.say('Copied to clipboard'); } catch { document.querySelector('#pad-status').textContent = 'Clipboard permission was blocked'; } }
   async confirmClear() { const dialog = document.querySelector('#confirm-dialog'); dialog.showModal(); const result = await new Promise((resolve) => dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true })); if (result === 'confirm') { this.editor.value = ''; this.pad.clear(); this.renderHighlight(); } }
   close() { clearTimeout(this.timer); this.editor.value = ''; this.renderHighlight(); }
 }
@@ -14162,10 +14222,10 @@ class RoomUI {
   closePops() { for (const pop of document.querySelectorAll('.room-pop')) pop.hidden = true; for (const trigger of ['#room-chip', '#room-people', '#room-options']) this.$(trigger).setAttribute('aria-expanded', 'false'); }
   link() { return `${location.origin}${location.pathname}#code=${this.room.id}`; }
   drawQr() { try { SIS.drawQr(this.$('#room-qr'), this.link()); } catch { this.$('#room-qr').hidden = true; } }
-  async copy(text, message) { try { await navigator.clipboard.writeText(text); this.announce(message); } catch { this.announce('Clipboard access was blocked'); } }
+  async copy(text, message) { try { await navigator.clipboard.writeText(text); this.announce(message); SIS.say(message); } catch { this.announce('Clipboard access was blocked'); SIS.say('Clipboard access was blocked', 'bad'); } }
   announce(message) { this.$('#live-status').textContent = message; this.$('#pad-status').textContent = message; }
   extension() { this.$('#download-pad').textContent = `.${EXTENSIONS[this.$('#pad-language').value] || 'txt'}`; }
-  download() { const language = this.$('#pad-language').value; const blob = new Blob([this.editor.value], { type: 'text/plain' }); const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href = url; anchor.download = `shareinsync-${this.room.id}.${EXTENSIONS[language] || 'txt'}`; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); this.announce('Pad downloaded'); }
+  download() { const language = this.$('#pad-language').value; const blob = new Blob([this.editor.value], { type: 'text/plain' }); const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href = url; anchor.download = `shareinsync-${this.room.id}.${EXTENSIONS[language] || 'txt'}`; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); this.announce('Pad downloaded'); SIS.say('Download started'); }
   insert(text) {
     const editor = this.editor; const start = editor.selectionStart; const end = editor.selectionEnd; const pair = text.length === 2 && '{}()[]""'.includes(text[0]) && text[0] !== ' ';
     editor.setRangeText(text, start, end, 'end'); if (pair) editor.setSelectionRange(start + 1, start + 1); editor.focus(); editor.dispatchEvent(new Event('input', { bubbles: true }));
@@ -14205,7 +14265,7 @@ const SIS = globalThis.ShareInSync ||= {};
 
 class Workspace {
   constructor(peer, role, callbacks = {}) {
-    this.peer = peer; this.role = role; this.callbacks = callbacks; this.closing = false; this.onlineNotified = false; this.completed = new Set(); this.notifier = new SIS.Notifier(); this.manager = new SIS.TransferManager(peer); this.transferUI = new SIS.TransferUI(this.manager, role);
+    this.peer = peer; this.text = new SIS.TextShare(peer); this.role = role; this.callbacks = callbacks; this.closing = false; this.onlineNotified = false; this.completed = new Set(); this.notifier = new SIS.Notifier(); this.manager = new SIS.TransferManager(peer); this.transferUI = new SIS.TransferUI(this.manager, role);
     this.screen = document.querySelector('#workspace-screen'); this.padScreen = document.querySelector('#pad-screen');
     document.querySelector('.workspace-grid').append(document.querySelector('#pad-panel')); document.querySelector('#pad-panel').classList.remove('force-visible'); this.pad = new SIS.SharedPad(peer, role === 'sender' ? 'a' : 'b'); this.padUI = new SIS.PadUI(this.pad); this.padUI.close(); this.showTab('files');
     for (const tab of ['files', 'code']) document.querySelector(`#tab-${tab}`).addEventListener('click', () => this.showTab(tab));
@@ -14256,7 +14316,7 @@ class Workspace {
     } catch { document.querySelector('#diagnostics-output').textContent = 'Statistics unavailable in this browser.'; }
   }
   announce(message) { document.querySelector('#live-status').textContent = message; }
-  async disconnect(reason) { this.closing = true; clearInterval(this.diagnosticsTimer); clearTimeout(this.lostTimer); clearTimeout(this.bannerTimer); this.padUI.close(); await this.manager.close(); this.peer.close(); this.screen.hidden = true; this.padScreen.hidden = true; this.callbacks.disconnect?.(reason); }
+  async disconnect(reason) { this.closing = true; clearInterval(this.diagnosticsTimer); clearTimeout(this.lostTimer); clearTimeout(this.bannerTimer); this.padUI.close(); this.text.close(); await this.manager.close(); this.peer.close(); this.screen.hidden = true; this.padScreen.hidden = true; this.callbacks.disconnect?.(reason); }
 }
 
 Object.assign(SIS, { Workspace });
@@ -14278,30 +14338,54 @@ class App {
     document.querySelector('#home-button').addEventListener('click', () => this.reset('Returned home'));
     document.querySelector('#theme-button').addEventListener('click', () => this.toggleTheme());
     document.querySelector('#install-button').addEventListener('click', () => this.install());
-    document.querySelector('#ui-language').addEventListener('change', (event) => SIS.setLanguage(event.target.value));
+    document.querySelector('#ui-language').addEventListener('change', (event) => { SIS.setLanguage(event.target.value); SIS.say('Language changed'); });
     window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); this.installPrompt = event; document.querySelector('#install-button').hidden = false; });
     window.addEventListener('appinstalled', () => { this.installPrompt = null; document.querySelector('#install-button').hidden = true; });
     if (this.isIos() && !this.isStandalone()) document.querySelector('#install-button').hidden = false;
     window.addEventListener('pagehide', () => this.destroy()); window.addEventListener('offline', () => this.compatibility()); window.addEventListener('online', () => this.compatibility());
-    this.applyTheme(localStorage.getItem('shareinsync-theme') || 'dark');
+    this.applyTheme(localStorage.getItem('shareinsync-theme') || 'dark'); this.setupBack();
+    const version = document.querySelector('#app-version'); if (version) version.textContent = `Version ${SIS.BUILD || ''}`.trim();
     SIS.setLanguage('en'); this.updateReconnect(); this.compatibility(); this.registerServiceWorker(); const linkedRoom = /^#CODE=([A-Z0-9]{6})$/u.exec(location.hash.toUpperCase()); if (linkedRoom) setTimeout(() => this.openCodeRoom(linkedRoom[1]), 0);
   }
   async start(role, resumeId = '') {
-    await this.destroy(); this.peer = new SIS.PeerSession({ name: document.querySelector('#device-name').value }); this.pairing = new SIS.PairingUI(this.peer, { verified: () => this.openWorkspace(role), cancel: (reason) => this.reset(reason), retry: () => this.start(role, resumeId) }); await this.pairing.start(role, resumeId);
+    await this.destroy(); this.enterScreen(); this.peer = new SIS.PeerSession({ name: document.querySelector('#device-name').value }); this.pairing = new SIS.PairingUI(this.peer, { verified: () => this.openWorkspace(role), cancel: (reason) => this.reset(reason), retry: () => this.start(role, resumeId) }); await this.pairing.start(role, resumeId);
   }
   detectDeviceName() { const ua = navigator.userAgent || ''; const platform = navigator.userAgentData?.platform || navigator.platform || ''; if (/iPhone/iu.test(ua)) return 'iPhone'; if (/iPad/iu.test(ua) || /Mac/iu.test(platform) && navigator.maxTouchPoints > 1) return 'iPad'; if (/Android/iu.test(ua)) return /Mobile/iu.test(ua) ? 'Android phone' : 'Android tablet'; if (/Win/iu.test(platform) || /Windows/iu.test(ua)) return 'Windows PC'; if (/Mac/iu.test(platform) || /Macintosh/iu.test(ua)) return 'Mac'; if (/Linux/iu.test(platform) || /Linux/iu.test(ua)) return 'Linux device'; return 'Browser device'; }
   openWorkspace(role) { this.pairing?.close(); this.workspace = new SIS.Workspace(this.peer, role, { disconnect: (reason) => this.reset(reason) }); this.workspace.show(); }
   async reconnectSaved() { let saved; try { saved = JSON.parse(localStorage.getItem('shareinsync-cloud-session') || 'null'); } catch {} if (!saved?.id || !saved.role || saved.verified !== true) return this.reset('No verified saved device. Complete pairing first.'); await this.start(saved.role, saved.id); }
   async createCodeRoom() { try { await this.openCodeRoom(await SIS.createCodeRoom()); } catch (error) { this.announce(error.message); } }
   async joinCodeRoom() { const id = document.querySelector('#code-room-slug').value.trim().toUpperCase(); if (!/^[A-Z0-9]{6}$/u.test(id)) return this.announce('Enter a valid six-character room ID'); await this.openCodeRoom(id); }
-  async openCodeRoom(id) { await this.destroy(); this.codeRoom = new SIS.CloudCodeRoom(id); document.querySelector('#pad-screen .room-code').append(document.querySelector('#pad-panel')); document.querySelector('#pad-panel').classList.add('force-visible'); document.querySelector('#active-room-id').textContent = id; document.querySelector('#home-screen').hidden = true; document.querySelector('#pad-screen').hidden = false; history.replaceState(null, '', `#code=${id}`); await this.codeRoom.start(); this.codeUI = new SIS.PadUI(this.codeRoom); this.roomUI = new SIS.RoomUI(this.codeRoom, document.querySelector('#device-name').value || document.querySelector('#detected-device-name').textContent || 'Guest'); document.querySelector('#pad-editor').value = this.codeRoom.text; document.querySelector('#pad-language').value = this.codeRoom.language; this.codeUI.renderHighlight(); document.querySelector('#pad-editor').focus(); }
-  async closeCodeRoom() { this.codeRoom?.close(); this.codeUI?.close(); this.codeRoom = this.codeUI = null; history.replaceState(null, '', location.pathname); await this.reset('Code room closed'); }
-  async copyRoomLink() { try { await navigator.clipboard.writeText(location.href); this.announce('Code room invite copied'); } catch { this.announce('Copy the current page URL to invite someone'); } }
+  async openCodeRoom(id) { await this.destroy(); this.codeRoom = new SIS.CloudCodeRoom(id); document.querySelector('#pad-screen .room-code').append(document.querySelector('#pad-panel')); document.querySelector('#pad-panel').classList.add('force-visible'); document.querySelector('#active-room-id').textContent = id; document.querySelector('#home-screen').hidden = true; document.querySelector('#pad-screen').hidden = false; this.enterScreen(`#code=${id}`); await this.codeRoom.start(); this.codeUI = new SIS.PadUI(this.codeRoom); this.roomUI = new SIS.RoomUI(this.codeRoom, document.querySelector('#device-name').value || document.querySelector('#detected-device-name').textContent || 'Guest'); document.querySelector('#pad-editor').value = this.codeRoom.text; document.querySelector('#pad-language').value = this.codeRoom.language; this.codeUI.renderHighlight(); document.querySelector('#pad-editor').focus(); }
+  async closeCodeRoom() { this.codeRoom?.close(); this.codeUI?.close(); this.codeRoom = this.codeUI = null; history.replaceState({ sis: 1 }, '', location.pathname); await this.reset('Code room closed'); }
+  async copyRoomLink() { try { await navigator.clipboard.writeText(location.href); this.announce('Code room invite copied'); SIS.say('Invite link copied'); } catch { this.announce('Copy the current page URL to invite someone'); } }
   async destroy() { if (this.workspace) await this.workspace.manager.close(); this.codeRoom?.close(); this.codeUI?.close(); this.roomUI?.close(); this.pairing?.close(); this.peer?.close(); this.workspace = this.pairing = this.peer = this.codeRoom = this.codeUI = this.roomUI = null; }
-  async reset(message = '') { await this.destroy(); for (const screen of document.querySelectorAll('.screen')) screen.hidden = screen !== this.home; document.querySelector('#verification-card').hidden = true; document.querySelector('#connecting-card').hidden = true; document.querySelector('#qr-canvas').hidden = true; document.querySelector('#qr-placeholder').hidden = false; document.querySelectorAll('.steps li').forEach((item, index) => item.classList.toggle('active', index === 0)); this.updateReconnect(); if (message) this.announce(message); }
+  async reset(message = '') { await this.destroy(); for (const screen of document.querySelectorAll('.screen')) screen.hidden = screen !== this.home; document.querySelector('#verification-card').hidden = true; document.querySelector('#connecting-card').hidden = true; document.querySelector('#qr-canvas').hidden = true; document.querySelector('#qr-placeholder').hidden = false; document.querySelectorAll('.steps li').forEach((item, index) => item.classList.toggle('active', index === 0)); this.updateReconnect(); if (message) this.announce(message); if (history.state?.sis) { this.quietPop = true; history.back(); } }
+  /* Back navigation: browser/phone back button, and a swipe in from the left edge. */
+  enterScreen(hash = '') { if (history.state?.sis) { if (hash) history.replaceState({ sis: 1 }, '', hash); return; } history.pushState({ sis: 1 }, '', hash || location.href); }
+  setupBack() {
+    window.addEventListener('popstate', () => { if (this.quietPop) { this.quietPop = false; return; } this.goBack(true); });
+    const hint = document.createElement('div'); hint.className = 'swipe-hint'; hint.setAttribute('aria-hidden', 'true'); hint.textContent = '\u2039'; document.body.append(hint);
+    let start = null;
+    addEventListener('touchstart', (event) => { const t = event.touches[0]; start = event.touches.length === 1 && t.clientX < 28 ? { x: t.clientX, y: t.clientY } : null; }, { passive: true });
+    addEventListener('touchmove', (event) => { if (!start) return; const t = event.touches[0]; const dx = t.clientX - start.x; if (Math.abs(t.clientY - start.y) > 80 && dx < 40) { start = null; hint.classList.remove('on'); return; } if (dx > 6) { hint.classList.add('on'); hint.style.transform = `translateX(${Math.min(dx, 110) - 56}px)`; } }, { passive: true });
+    addEventListener('touchend', (event) => { if (!start) return; const t = event.changedTouches[0]; const dx = t.clientX - start.x; const dy = Math.abs(t.clientY - start.y); start = null; hint.classList.remove('on'); hint.style.transform = ''; if (dx > 90 && dy < 80) this.goBack(false); }, { passive: true });
+  }
+  /* One step back from wherever the user is. From a live connection it asks twice so a stray swipe never cuts a transfer. */
+  goBack(fromPop) {
+    const stay = () => { if (fromPop) history.pushState({ sis: 1 }, '', location.href); };
+    const dialog = [...document.querySelectorAll('dialog[open]')].at(-1); if (dialog) { dialog.close(); return stay(); }
+    const visible = (id) => { const el = document.querySelector(id); return el && !el.hidden; };
+    if (visible('#pad-screen')) { if (fromPop) history.pushState({ sis: 1 }, '', location.href); return this.closeCodeRoom(); }
+    if (visible('#workspace-screen')) {
+      if (this.backArmed) { clearTimeout(this.backArmed); this.backArmed = null; return this.workspace ? this.workspace.disconnect('You disconnected') : this.reset(); }
+      SIS.say('Swipe back again to disconnect'); this.backArmed = setTimeout(() => { this.backArmed = null; }, 2500); return stay();
+    }
+    if (visible('#pairing-screen')) { if (fromPop) history.pushState({ sis: 1 }, '', location.href); return document.querySelector('#pairing-back').click(); }
+    return undefined;
+  }
   updateReconnect() { let saved; try { saved = JSON.parse(localStorage.getItem('shareinsync-cloud-session') || 'null'); } catch {} document.querySelector('#reconnect-panel').hidden = !(saved?.id && saved.verified === true); }
   applyTheme(theme) { document.documentElement.dataset.theme = theme; const button = document.querySelector('#theme-button'); button.textContent = theme === 'dark' ? '☀' : '☾'; button.setAttribute('aria-pressed', String(theme === 'dark')); }
-  toggleTheme() { const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; this.applyTheme(theme); localStorage.setItem('shareinsync-theme', theme); }
+  toggleTheme() { const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; this.applyTheme(theme); localStorage.setItem('shareinsync-theme', theme); SIS.say(theme === 'dark' ? 'Dark theme on' : 'Light theme on'); }
   compatibility() {
     const notes = []; if (!isSecureContext) notes.push('Use HTTPS or localhost for camera, clipboard, and offline support.'); if (!('RTCPeerConnection' in globalThis)) notes.push('This browser does not support WebRTC.'); if (!('showDirectoryPicker' in globalThis)) notes.push('Direct-to-disk saving is unavailable; incoming files are limited to 256 MiB.'); if (!navigator.mediaDevices?.getUserMedia) notes.push('Camera access is unavailable; use copy/paste pairing.'); if (!navigator.onLine) notes.push('Offline shell active. A directly reachable peer is still required.');
     const notice = document.querySelector('#compatibility'); notice.hidden = notes.length === 0; notice.textContent = notes.join(' ');
@@ -14315,7 +14399,12 @@ class App {
       const had = Boolean(navigator.serviceWorker.controller); let reloaded = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had || reloaded) return; const home = document.querySelector('#home-screen'); if (home && !home.hidden) { reloaded = true; location.reload(); } });
     }
-    if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).catch(() => this.announce('Offline installation could not be enabled.')); }
+    if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).then((registration) => {
+      /* New version found while the user is busy: offer a button instead of reloading under them. */
+      registration.addEventListener('updatefound', () => { const worker = registration.installing; worker?.addEventListener('statechange', () => { if (worker.state === 'installed' && navigator.serviceWorker.controller) this.updateReady(); }); });
+      registration.update().catch(() => {});
+    }).catch(() => this.announce('Offline installation could not be enabled.')); }
+  updateReady() { const home = document.querySelector('#home-screen'); if (home && !home.hidden) return; this.notifier ||= new SIS.Notifier(); this.notifier.notify({ title: 'Update ready', body: 'Reload to get the latest version. Wait until your transfer is done.', ttl: 20000, actions: [{ label: 'Reload now', primary: true, run: () => location.reload() }] }); }
   announce(message) { document.querySelector('#live-status').textContent = message; }
 }
 
