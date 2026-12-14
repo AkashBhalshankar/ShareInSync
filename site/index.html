@@ -13507,7 +13507,9 @@ class TransferManager extends EventTarget {
   connectionFailed(message) {
     for (const item of [...this.outgoing.values(), ...this.incoming.values()]) if (['sending', 'receiving', 'paused', 'offered', 'verifying'].includes(item.status)) { item.status = 'failed'; item.error = message; item.cancelled = true; item.sink?.close(false).catch(() => {}); this.update(item); }
   }
-  async onBulk(raw) {
+  /* Chunks must be handled strictly one after another. A slow disk write used to let the next chunk start early, see the wrong offset and be dropped, which stalled the transfer. */
+  onBulk(raw) { this.bulkQueue = (this.bulkQueue || Promise.resolve()).then(() => this.processBulk(raw)); return this.bulkQueue; }
+  async processBulk(raw) {
     try {
       const { header, bytes } = unframeChunk(raw); const item = this.incoming.get(header.id);
       if (item && (item.paused || ['paused', 'completed'].includes(item.status))) return;
@@ -13516,7 +13518,7 @@ class TransferManager extends EventTarget {
       SIS.assert(Number.isSafeInteger(header.offset) && header.offset === item.received, 'Unexpected file offset', 'BAD_OFFSET');
       SIS.assert(bytes.length > 0 && bytes.length <= 256 * 1024 && item.received + bytes.length <= item.size, 'Invalid chunk size', 'BAD_FRAME');
       await item.sink.write(item.received, bytes); item.hasher.update(bytes); item.received += bytes.length;
-      this.peer.sendControl({ type: 'file-ack', id: item.id, offset: item.received }); this.update(item);
+      if (item.received === item.size || item.received - (item.lastAck || 0) >= 4 * CHUNK_SIZE) { item.lastAck = item.received; this.peer.sendControl({ type: 'file-ack', id: item.id, offset: item.received }); } this.update(item);
       if (item.pendingComplete && item.received === item.size) await this.finishIncoming(item);
     } catch (error) { this.notify('error', { message: error.message, code: error.code }); }
   }
